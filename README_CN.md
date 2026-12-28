@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/llongtao/OpenGod/actions/workflows/ci.yml/badge.svg)](https://github.com/llongtao/OpenGod/actions/workflows/ci.yml) · [English](README.md) · [最初的 OpenGod](docs/original/README_CN.md)
 
+**与神对话**
+
 OpenGod 把你已经在用的 Agent 接到一个本地工作台里。你可以在同一个对话框里继续聊天，让它在后台做事。遇到需要取舍的问题，它会把选项和影响交给你，得到决定后继续推进。
 
 例如，打开首页的项目建议，展开后核对目录，选择「允许本次修复」。OpenGod 会结合近期 Codex 用户发言和当前代码判断哪些问题值得修。它会先在两份独立副本里复现问题，再交给 Codex 修改，运行项目测试、固定反例和独立评审。允许写回时，它会先检查原目录是否发生变化。
@@ -24,6 +26,7 @@ npm start
 ## 数据与授权
 
 - 本地状态保存在 `~/.opengod`。请仅限本机单人使用。
+- 第一次见面时，可以[预览本机 Codex 或 Gemini 的个人记忆](docs/dialogue.md)，挑选愿意带入的内容。预览不调用模型。确认后，所选记忆会随当前范围的对话交给处理任务的 Agent。
 - 项目发现会读取 Codex、Devin 和 Gemini CLI 的本地会话元数据。可在「自主巡检」里关闭，已经授权的巡检需要单独停止。
 - 启用的 Agent 可能把任务、选取的历史发言和代码上下文交给各自的服务商处理，消耗账户额度。隐私过滤有局限，请只授权信任的项目。
 - 通知和个人信息源按需启用。公开流水线只使用合成数据，无需个人账号。

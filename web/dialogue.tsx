@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Sparkles, Heart } from 'lucide-react'
 import type { Concern } from '../server/concerns.ts'
 import type { Item } from '../server/domain.ts'
 import type { Preference } from '../server/dialogue.ts'
 import { buildSpec } from './workbench.ts'
+import { PreviewButton } from './memory-preview.tsx'
 import './dialogue.css'
 
-export type Memory = { projects?:import('../server/project-history.ts').ProjectProfile[]; enabled: boolean; initiative: boolean; preferences: Preference[] }
+export type Memory = { agents?: string[]; projects?:import('../server/project-history.ts').ProjectProfile[]; enabled: boolean; initiative: boolean; preferences: Preference[] }
 type Send = (path: string, body: unknown) => Promise<boolean>
 export function messageSpec(goal: string) {
   const form = new FormData()
@@ -24,12 +24,14 @@ export function Memories({
   send,
   busy,
   initial,
+  preview,
   close
 }: {
   memory: Memory
   send: Send
   busy: boolean
   initial: string
+  preview: () => void
   close: () => void
 }) {
   const [text, edit] = useState(initial)
@@ -69,6 +71,7 @@ export function Memories({
         相关记忆会交给处理本轮的
         Agent。主动准备开启时，还会提供权限状态和等待数量，不包含通知正文。出现新的阻碍时可在后台调用模型检查，消耗已有额度。遗忘只移除记忆，保留聊天记录。
       </p>
+      {memory.enabled && <PreviewButton agents={memory.agents} open={preview} disabled={busy} />}
       <form
         onSubmit={async (e) => {
           e.preventDefault()
@@ -113,14 +116,16 @@ export function Memories({
             {p.text}
             <small>
               {p.topic
-                ? (p.changes
+                ? (p.importedFrom
+                    ? '来自 ' + p.importedFrom + (p.changes ? ' · 已修正 ' + p.changes + ' 次' : '')
+                    : p.changes
                     ? '已修正 ' + p.changes + ' 次'
                     : p.quote
                       ? '模型从对话中提炼'
                       : '从对话中记住') +
                   ' · ' +
                   new Date(p.updated!).toLocaleDateString('zh-CN') +
-                  (p.origin === '手动交代' ? ' · 仅 Codex' : '')
+                  (p.origin === '手动交代' ? ' · 仅 Codex' : ' · 协作对话')
                 : '手动保存'}
             </small>
             {p.quote && (
@@ -164,7 +169,6 @@ type Props = {
   detail: Render
   usage: Render
   badge: Render
-  showMemory: () => void
   projectUpdate?: React.ReactNode
   children: React.ReactNode
 }
@@ -236,7 +240,6 @@ export function Conversation({
   busy,
   memory,
   concerns,
-  showMemory,
   projectUpdate,
   children
 }: Props) {
@@ -286,7 +289,6 @@ export function Conversation({
           const talk = i.thread!.mode === 'talk',
             d = i.decision,
             done = i.status === 'passed'
-          const learned = memory.enabled && memory.preferences.find((p) => p.source === i.id)
           const visit =
             concerns.find((c) => c.conversationItem === i.id && !c.done) ??
             concerns.find((c) => c.conversationItem === i.id)
@@ -294,9 +296,6 @@ export function Conversation({
             <div className="turn" id={'turn-' + i.id} key={i.id}>
               {!i.thread!.proactive && <div className="myWords">{i.spec.goal}</div>}
               <div className="voice">
-                <span className="aura">
-                  <Sparkles size={15} />
-                </span>
                 <strong>OpenGod</strong>
                 {!talk && badge(i)}
                 <time>
@@ -308,12 +307,6 @@ export function Conversation({
                     hour12: false
                   })}
                 </time>
-                {learned && (
-                  <button className="link" onClick={showMemory}>
-                    <Heart size={13} />
-                    {learned.changes ? '已修正记忆' : '已记住'}
-                  </button>
-                )}
               </div>
               {i.thread!.skipped && <small>本轮回复已保留，记忆分析未通过校验。</small>}
               {i.thread!.proactive && (

@@ -24,6 +24,7 @@ Open [the local workspace](http://127.0.0.1:5279/). Keep the server running whil
 ## Data and permissions
 
 - OpenGod keeps its local state in `~/.opengod`. Run it as a single-user application on loopback.
+- On first use, you can [preview local Codex or Gemini profile notes](docs/dialogue.md) and choose which ones to bring over. Previewing uses no model calls. Selected notes can reach the agents handling conversations and tasks in that scope.
 - Project discovery uses local Codex, Devin and Gemini CLI session metadata. You can disable discovery under 自主巡检. Stop existing patrols separately.
 - Tasks can send prompts, selected history and source context to the enabled agent providers and consume your plan allowance. Only authorize projects you trust. Sensitive data filters are imperfect.
 - The notification and personal signal integrations are optional. The public CI uses synthetic data and needs no personal logins.

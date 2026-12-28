@@ -237,7 +237,7 @@ export class Engine {
         }
       }
       this.db.prepare('INSERT INTO requests VALUES (?,?,?)').run(key, content, id)
-      if (thread?.mode === 'talk') {
+      if (thread && !thread.proactive && !thread.observation) {
         thread = { ...thread }
         if (!this.dialogue.enabled('ignorePreferences')) thread.noLearning = true
         if (!this.dialogue.enabled('ignoreInitiative')) thread.noInitiative = true

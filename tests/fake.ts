@@ -10,6 +10,10 @@ export class Fake implements Agent {
     started(process.pid)
     await sleep(30, null, { signal })
     if (i.thread?.mode==='talk') {
+      if (i.context?.understand?.imported) {
+        const { facts, imported } = i.context.understand
+        return { changes: [], proposals: [], content: '模拟上下文 · ' + facts[Object.keys(imported)[0]] }
+      }
       if(i.spec.goal==='我想每周留半天陪女儿，可总被工作打断。')
         return {changes:[{action:'add',target:'',text:'想每周留半天陪女儿',quote:'每周留半天陪女儿'}],proposals:[],content:'你想给她一段不用等你回完消息的时间。先从这周开始，选一个你最容易守住的半天。你们平常喜欢一起做什么？'}
       if(i.spec.goal==='她喜欢骑车。' && i.context?.previous.at(-1)?.question.includes('女儿'))

@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Engine, Conflict } from '../server/engine.ts'
 import { prompt, type Item } from '../server/domain.ts'
 import { Fake } from './fake.ts'
+import { memoryChoices, saveChoices } from '../server/memory-import.ts'
 
 function turn(goal: string, thread?: string) {
   return {
@@ -249,6 +250,132 @@ function fixture(path = ':memory:') {
   }
   return { db, seen, send, mem: () => db.dialogue.memory().preferences }
 }
+const profile = [
+  { agent: 'Codex', text: '用户正在为小镇绘制地图' },
+  { agent: 'Gemini', text: '希望先看到手绘草图' }
+]
+function bringIn(db: Engine, automatic = false) {
+  const choices = memoryChoices(db.dialogue, automatic, profile)
+  const ids = choices.candidates.map((p) => p.id)
+  db.tx(() => saveChoices(db.dialogue, choices, { scope: choices.scope, ids }))
+}
+
+test('personal questions, greetings and identity all use the conversation model', async (t) => {
+  const { db, send, seen } = fixture()
+  t.after(() => db.db.close())
+  for (const question of ['你了解我吗？', '你是谁', '在吗', '你了解opengod吗']) {
+    const { item } = await send(question, { ...reply(), content: '自由回复' + question })
+    assert.equal(item.results[0].text, '自由回复' + question)
+    assert.equal(item.runs, 1)
+  }
+  assert.deepEqual(seen[0].context?.understand?.facts, {})
+  bringIn(db)
+  await send('后来呢', reply())
+  assert.match(prompt(seen.at(-1)!), /小镇绘制地图/)
+})
+
+test('a new conversation uses selected, scoped memories after restart and knows its own product', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'og-import-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const path = join(home, 'store.sqlite')
+  const first = fixture(path)
+  bringIn(first.db)
+  assert.deepEqual(first.db.list(), [])
+  first.db.db.close()
+  const { db, seen, send, mem } = fixture(path)
+  t.after(() => db.db.close())
+  assert.equal(mem().length, 2)
+  assert.deepEqual(memoryChoices(db.dialogue, false, profile).candidates, [])
+  assert.equal(memoryChoices(db.dialogue, true, profile).candidates.length, 2)
+  const { item } = await send('你了解我吗？', reply())
+  const context = seen[0].context!.understand!
+  for (const [key, text] of Object.entries(context.facts)) {
+    assert.equal(context.imported![key], profile.find((p) => p.text === text)?.agent)
+  }
+  assert.equal(Object.keys(context.facts).length, 2)
+  assert.match(prompt(seen[0]), /与神对话/)
+  assert.match(prompt(seen[0]), /用户正在为小镇绘制地图/)
+  assert.doesNotMatch(JSON.stringify(item), /用户正在为小镇绘制地图/)
+  const self = await send('你了解opengod吗', reply())
+  assert.equal(self.item.runs, 1)
+  assert.match(prompt(seen.at(-1)!), /你就是 OpenGod/)
+  await send('你了解 OpenGod 的哪些功能？', reply())
+  assert.match(prompt(seen.at(-1)!), /运行设置/)
+  await send('另一个协作范围', reply(), true)
+  assert.deepEqual(seen.at(-1)?.context?.understand?.facts, {})
+  assert.doesNotMatch(JSON.stringify(seen.at(-1)?.context), /小镇绘制地图|手绘草图/)
+  await send('我的密码是测试用的', reply())
+  assert.doesNotMatch(JSON.stringify(seen.at(-1)?.context), /小镇绘制地图|手绘草图/)
+})
+
+test('imports cannot initiate paid background checks and are not evidence for proactive drafts', async (t) => {
+  const { db, seen, send, mem } = fixture()
+  t.after(() => db.db.close())
+  bringIn(db, true)
+  db.dialogue.mind.signals = () => ['权限被拒绝']
+  assert.equal(db.dialogue.mind.watch(db, true), undefined)
+  await send('准备交接', reply([], [suggest('准备交接', ['m1', 'm2'])]), true)
+  assert.equal(db.list().length, 1)
+  assert.equal(
+    db.dialogue.mind.valid('手动协作', {
+      facts: [{ id: mem()[0].id, revision: 0 }],
+      signals: []
+    }),
+    false
+  )
+  await send('我喜欢午休', reply([add('喜欢午休')]), true)
+  db.dialogue.mind.signals = () => ['有新的阻碍']
+  const check = db.dialogue.mind.watch(db, true)!
+  assert.deepEqual(db.dialogue.context(check)?.understand?.facts, { m1: '喜欢午休' })
+  await until(db, check.id)
+  assert.doesNotMatch(JSON.stringify(seen.at(-1)?.context), /小镇绘制地图|手绘草图/)
+})
+
+test('correction, revocation and suspension also remove paraphrased replies from future context', async (t) => {
+  const { db, seen, send, mem } = fixture()
+  t.after(() => db.db.close())
+  bringIn(db)
+  const echo = { ...reply(), content: '那张地图，可以先画家门口的桥。' }
+  await send('你了解我吗？', echo)
+  const facts = seen[0].context!.understand!.facts
+  const key = Object.keys(facts).find((k) => facts[k].includes('小镇'))!
+  const map = mem().find((p) => p.text.includes('小镇'))!
+  db.dialogue.change({ action: 'use', on: false })
+  await send('继续吧', reply())
+  assert.doesNotMatch(JSON.stringify(seen.at(-1)?.context), /小镇绘制地图|手绘草图|家门口的桥/)
+  db.dialogue.change({ action: 'use', on: true })
+  await send(
+    '改画城市了',
+    reply([{ action: 'replace', target: key, text: '准备画城市', quote: '改画城市了' }])
+  )
+  assert.equal(mem().find((p) => p.id === map.id)?.text, '准备画城市')
+  await send('下一步呢', { ...reply(), content: '可以先画火车站。' })
+  assert.doesNotMatch(JSON.stringify(seen.at(-1)?.context), /小镇绘制地图|家门口的桥/)
+  db.dialogue.change({ action: 'forget', id: map.id })
+  await send('还记得什么', reply())
+  const next = JSON.stringify(seen.at(-1)?.context)
+  assert.doesNotMatch(next, /小镇绘制地图|家门口的桥|城市|火车站/)
+  assert.match(next, /手绘草图/)
+  assert.ok(db.list().some((i) => i.results[0].text === echo.content))
+})
+
+test('selection is bound to the preview scope and content, never to row position', (t) => {
+  const { db, mem } = fixture()
+  t.after(() => db.db.close())
+  const preview = memoryChoices(db.dialogue, false, profile)
+  const ids = preview.candidates.map((p) => p.id)
+  const save = (choices: typeof preview, input: unknown) =>
+    db.tx(() => saveChoices(db.dialogue, choices, input))
+  const input = { scope: preview.scope, ids }
+  assert.throws(() => save(memoryChoices(db.dialogue, true, profile), input), Conflict)
+  assert.throws(() => save(memoryChoices(db.dialogue, false, profile.slice(1)), input), Conflict)
+  assert.throws(() => save(preview, { ...input, ids: [ids[1], ids[1]] }), Conflict)
+  assert.throws(() => save(preview, { ...input, text: '客户端提供的信息' }))
+  assert.equal(mem().length, 0)
+  save(memoryChoices(db.dialogue, false, [...profile].reverse()), { ...input, ids: [ids[0]] })
+  assert.equal(mem()[0].text, profile[0].text)
+})
+
 test('free-form model evidence, correction, restart, isolation, forgetting and idempotence', async () => {
   const home = mkdtempSync(join(tmpdir(), 'og-mind-'))
   try {

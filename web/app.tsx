@@ -1,5 +1,7 @@
 import { CompletedRepair, ProjectActivity, ProjectSuggestion, type Activity as ProjectOverview, inferProject } from './activity.tsx'
 import {Conversation, Memories, messageSpec, submitWithEnter, type Memory} from './dialogue.tsx'
+import { Landscape } from './landscape.tsx'
+import { MemoryPreview, PreviewButton } from './memory-preview.tsx'
 import { TeamPanel } from './team.tsx'
 import { AndroidPanel, type MobileState } from './android.tsx'
 import { ChatPanel, type ChatRow, type WechatState } from './chat.tsx'
@@ -17,6 +19,7 @@ import type { Selection } from '../server/project-types.ts'
 import React, { useEffect, useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
+  BookOpen,
   Heart,
   Mail,
   Bell,
@@ -52,6 +55,7 @@ import {
 } from 'lucide-react'
 import type { Item, Status } from '../server/domain.ts'
 import './style.css'
+import './paper.css'
 
 type Usage = ReturnType<import('../server/team.ts').Team['itemUsage']>[string]
 function UsageDetails({usage}:{usage?:Usage}){
@@ -143,13 +147,11 @@ function Badge({ i }: { i: Item }) {
   )
 }
 function Mark() {
-  return (
-    <svg width="34" height="34" viewBox="0 0 38 38" aria-hidden="true">
-      <rect width="38" height="38" rx="11" fill="#5146df" />
-      <path fill="white" d="M7 18 20 6h8L15 19l7 7-4 5z" />
-      <path d="m22 16 5 5-5 5" stroke="#c4ccff" strokeWidth="5" fill="none" />
-    </svg>
-  )
+  return <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+    <rect x="1" y="1" width="30" height="30" rx="6" fill="#a4442e"/>
+    <circle cx="21" cy="10" r="3" fill="#fff9ed"/>
+    <path d="M5 23l8-14 7 14m-3-1 5-7 5 8M6 26h20" stroke="#fff9ed" strokeWidth="1.5" strokeLinejoin="round" fill="none"/>
+  </svg>
 }
 let key = ''
 async function request(path: string, body?: unknown) {
@@ -684,6 +686,7 @@ function App() {
     </button>
   )
   const empty = !turns.length
+  const preview = () => open('memory-preview')
   const lastTurn=turns.at(-1)
   const canPlan=!goal.trim()&&lastTurn?.thread?.mode==='talk'&&lastTurn.status==='passed'
   function startTopic(mode:'auto'|'task'){
@@ -696,7 +699,7 @@ function App() {
       <textarea
         aria-label="交代目标"
         onKeyDown={submitWithEnter}
-        placeholder="说说你的愿望，哪怕还只是个模糊的念头…"
+        placeholder="写下想说的话…"
         rows={2}
         maxLength={12000}
         value={goal}
@@ -778,7 +781,7 @@ function App() {
           <strong>{home?'对话':heading}</strong>
           {home&&working>0&&<button className="link working" onClick={()=>navigate('all','active')}>{working} 件后台推进中</button>}
           <span className="grow" />
-          {home&&data.memory&&<button className="link memoryButton" onClick={()=>open('memory')}><Heart size={15}/>记忆 · {data.memory.enabled?data.memory.preferences.length+(data.memory.projects??[]).reduce((sum,x)=>sum+x.priorities.length,0):'已停用'}</button>}
+          {home&&data.memory&&<button className="link memoryButton" onClick={()=>open('memory')}><BookOpen size={15}/>记忆 · {data.memory.enabled?data.memory.preferences.length+(data.memory.projects??[]).reduce((sum,x)=>sum+x.priorities.length,0):'已停用'}</button>}
           <span className="hint">
             <Radio size={16} />
             {info.version === '模拟测试'
@@ -817,13 +820,17 @@ function App() {
                 badge={i=><Badge i={i}/>}
                 detail={i=><Detail usage={data.usage?.[i.id]} i={i} send={send} busy={busy}/>}
                 usage={i=><UsageDetails usage={data.usage?.[i.id]}/>}
-                projectUpdate={delivered?<CompletedRepair item={delivered} open={open}/>:recommended&&codexEnabled&&!paused&&<ProjectSuggestion key={recommended.id} row={recommended} busy={busy||offline} send={send}/>}
-                showMemory={()=>open('memory')}>
+                projectUpdate={<>
+                  {delivered?<CompletedRepair item={delivered} open={open}/>:recommended&&codexEnabled&&!paused&&<ProjectSuggestion key={recommended.id} row={recommended} busy={busy||offline} send={send}/>}
+                </>}
+                >
                 {permission}
                 {empty&&<div className="greeting">
-                  <span className="aura"><Mark/></span>
-                  <h1>今天，想和我聊点什么？</h1>
-                  <p>一个愿望，一件挂心的事，或只是说说今天。<br/>我可以一边听你说，一边在后台把事情往前推。</p>
+                  <Landscape/>
+                  <h1>与神对话</h1>
+                  {data.memory.enabled && data.memory.agents?.length && !data.memory.preferences.length
+                    ? <PreviewButton agents={data.memory.agents} open={preview} disabled={busy || offline} />
+                    : null}
                 </div>}
                 {pending.filter(i=>!i.thread).slice(0,1).map(i=><Decide key={i.decision!.id} item={i} send={send} busy={busy} open={()=>open(i.id)}/>)}
                 {!!recent.length&&<details className="otherWork">
@@ -984,7 +991,7 @@ function App() {
             <h3>
               {['create', 'project', 'draft', 'custom'].includes(panel)
                 ? '交代新事项'
-                : panel==='memory'?'记忆':panel==='waiting'?'等待 Codex 的事项':current?.spec.title}
+                : panel==='memory-preview'?'带上熟悉的记忆':panel==='memory'?'记忆':panel==='waiting'?'等待 Codex 的事项':current?.spec.title}
             </h3>
             <button aria-label="关闭" onClick={() => open('')}>
               <X size={19} />
@@ -1010,8 +1017,11 @@ function App() {
               <Rows items={held} open={open}/>
               <button onClick={()=>{open('');navigate('settings')}}>查看运行设置 <ArrowRight size={15}/></button></>:<p>已没有等待 Codex 的事项。</p>}
             </div>
+          ) : panel==='memory-preview'&&data.memory?(
+            <MemoryPreview memory={data.memory} request={request} send={send} close={()=>open('')}
+              busy={busy || offline} automatic={!!data.team?.automatic} />
           ) : panel==='memory'&&data.memory?(
-            <Memories memory={data.memory} busy={busy} initial="" send={send} close={()=>open('')}/>
+            <Memories memory={data.memory} busy={busy} initial="" send={send} preview={preview} close={()=>open('')}/>
           ) : (
             current && <Detail key={current.id} usage={data.usage?.[current.id]} i={current} send={send} busy={busy} />
           )}

@@ -11,6 +11,7 @@ type Binding = { id: string; revision: number }
 type Snapshot = { refs: Record<string, Binding>; signals: Record<string, string>; initiative: boolean }
 export type Understanding = {
   facts: Record<string, string>
+  imported?: Record<string, string>
   signals: Record<string, string>
   initiative: boolean
 }
@@ -43,7 +44,11 @@ export class Mind {
     if (engine.paused || engine.stopped) return
     const origin = automatic ? '手动协作' : '手动交代'
     const memory = this.dialogue.memory()
-    if (!memory.enabled || !memory.initiative || !memory.preferences.some((p) => p.origin === origin))
+    if (
+      !memory.enabled ||
+      !memory.initiative ||
+      !memory.preferences.some((p) => p.origin === origin && !p.importedFrom)
+    )
       return
     const signals = this.signals()
     const key = 'seenSignals:' + origin
@@ -89,14 +94,16 @@ export class Mind {
     const memory = this.dialogue.memory()
     if (!memory.enabled || i.thread.noLearning) return
     const facts: Record<string, string> = {},
+      imported: Record<string, string> = {},
       refs: Record<string, Binding> = {}
     for (const [n, p] of memory.preferences
-      .filter((p) => p.origin === i.origin)
+      .filter((p) => p.origin === i.origin && (!p.importedFrom || i.thread?.mode === 'talk'))
       .slice(0, 48)
       .entries()) {
       const k = 'm' + (n + 1)
       facts[k] = p.text
       refs[k] = binding(p)
+      if (p.importedFrom) imported[k] = p.importedFrom
     }
     const initiative = memory.initiative && !i.thread.noInitiative
     const signals = initiative ? dict(i.thread.observation ?? this.signals()) : {}
@@ -104,7 +111,7 @@ export class Mind {
       this.db
         .prepare('INSERT OR REPLACE INTO memory_snapshot VALUES(?,?)')
         .run(i.id, JSON.stringify({ refs, signals, initiative }))
-    return { facts, signals, initiative }
+    return { facts, signals, initiative, ...(Object.keys(imported).length ? { imported } : {}) }
   }
   // Manual edits and opt-outs invalidate in-flight suggestions, including replies recovered after restart.
   invalidate() {
@@ -117,7 +124,9 @@ export class Mind {
     return (
       basis.facts.length > 0 &&
       basis.facts.every((b) =>
-        memory.preferences.some((p) => p.origin === origin && p.id === b.id && p.changes === b.revision)
+        memory.preferences.some(
+          (p) => !p.importedFrom && p.origin === origin && p.id === b.id && p.changes === b.revision
+        )
       ) &&
       basis.signals.every((s) => signals.includes(s))
     )

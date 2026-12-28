@@ -28,6 +28,7 @@ export type Preference = {
   updated?: number
   changes?: number
   origin?: string
+  importedFrom?: string
 }
 export type Context = {
   understand?: Understanding
@@ -56,6 +57,7 @@ const memoryChange = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('initiative'), on: z.boolean() })
 ])
 export class Dialogue {
+
   knowledge: ProjectKnowledge
   mind: Mind
   db: DatabaseSync
@@ -66,7 +68,8 @@ export class Dialogue {
     db.exec(`CREATE TABLE IF NOT EXISTS conversation_preferences(id TEXT PRIMARY KEY, text TEXT NOT NULL UNIQUE);
     CREATE INDEX IF NOT EXISTS conversation_thread ON items(json_extract(data,'$.thread.id'));
     CREATE TABLE IF NOT EXISTS learned(id TEXT PRIMARY KEY,origin TEXT,topic TEXT,text TEXT,source TEXT,updated INTEGER,changes INTEGER, UNIQUE(origin,topic));
-    CREATE TABLE IF NOT EXISTS omitted_turns(item TEXT PRIMARY KEY);`)
+    CREATE TABLE IF NOT EXISTS omitted_turns(item TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS import_usage(item TEXT, fact TEXT, revision INTEGER, PRIMARY KEY(item,fact));`)
   }
   enabled(key: string) {
     return !this.db.prepare('SELECT 1 FROM settings WHERE key=?').get(key)
@@ -80,6 +83,9 @@ export class Dialogue {
         'SELECT learned.*,memory_evidence.quote FROM learned LEFT JOIN memory_evidence USING(id) ORDER BY updated DESC'
       )
       .all() as Preference[]
+    for (const p of learned) {
+      if (p.topic?.startsWith('import:')) p.importedFrom = p.topic.split(':')[1]
+    }
     return {
       enabled: this.enabled('ignorePreferences'),
       initiative: this.enabled('ignoreInitiative'),
@@ -131,7 +137,6 @@ export class Dialogue {
   status(i: Item) {
     if (i.thread?.mode !== 'talk') return
     const text = i.spec.goal.replace(/[？?。！!\s]/g, '')
-    if (/^(?:你)?(?:在吗|还在吗|在不在)$/.test(text)) return '我在，想跟我说什么？'
     if (
       !/^(?:现在|目前)?(?:你)?(?:在忙什么|在做什么|进度如何|进展如何|进度怎么样|进展怎么样|有几件事在做|后台在做什么)$/.test(
         text
@@ -186,7 +191,7 @@ export class Dialogue {
       return (
         !m.enabled ||
         !m.initiative ||
-        !m.preferences.some((p) => p.origin === i.origin) ||
+        !m.preferences.some((p) => p.origin === i.origin && !p.importedFrom) ||
         !i.thread.observation.every((s) => this.mind.signals().includes(s))
       )
     }
@@ -200,15 +205,21 @@ export class Dialogue {
     const memory = this.memory()
     if (i.thread.observation)
       return { previous: [], preferences: [], understand: this.mind.inputs(i, dispatch) }
+    // A reply can paraphrase a borrowed fact. Do not replay it after revocation
+    // or in unsolicited drafts, even via the eight-turn conversation window.
+    const allowImports =
+      memory.enabled && !i.thread.noLearning && !i.thread.proactive && !isPrivate(i.spec.goal)
     const rows = this.db
       .prepare(
         `SELECT data FROM items WHERE json_extract(data,'$.thread.id') IS NOT NULL
      AND json_extract(data,'$.thread.observation') IS NULL
      AND json_extract(data,'$.origin')=? AND rowid<(SELECT rowid FROM items WHERE id=?)
      AND NOT EXISTS(SELECT 1 FROM omitted_turns WHERE item=items.id)
+     AND NOT EXISTS(SELECT 1 FROM import_usage u LEFT JOIN learned f ON u.fact=f.id
+                    WHERE u.item=items.id AND (?=0 OR f.id IS NULL OR f.changes!=u.revision))
      ORDER BY rowid DESC LIMIT 8`
       )
-      .all(i.origin, i.id)
+      .all(i.origin, i.id, Number(allowImports))
     const previous: Context['previous'] = []
     let budget = 10000
     for (const row of rows) {
@@ -232,6 +243,17 @@ export class Dialogue {
       previous.unshift(entry)
     }
     const understand = this.mind.inputs(i, dispatch)
+    if (dispatch && allowImports) {
+      const imports = memory.preferences.filter((p) => p.importedFrom && p.origin === i.origin)
+      if (imports.length) {
+        this.db
+          .prepare(
+            `INSERT OR REPLACE INTO import_usage
+          SELECT ?, id, changes FROM learned WHERE origin=? AND topic LIKE 'import:%'`
+          )
+          .run(i.id, i.origin)
+      }
+    }
     const basis = i.thread.basis
     const preferences =
       memory.enabled && !i.thread.noLearning
@@ -239,7 +261,8 @@ export class Dialogue {
             .filter((p) =>
               basis
                 ? basis.facts.some((b) => b.id === p.id)
-                : !p.origin || (!understand && p.origin === i.origin)
+                : !p.origin ||
+                  (!understand && p.origin === i.origin && (!p.importedFrom || allowImports))
             )
             .map((p) => p.text)
         : []

@@ -1,3 +1,5 @@
+import { availableAgentMemory, readAgentMemory } from './agent-memory.ts'
+import { memoryChoices, saveChoices } from './memory-import.ts'
 import { ProjectIndex, recommend, discoverProjects } from './projects.ts'
 import { terminal } from './domain.ts'
 import { Team } from './team.ts'
@@ -115,6 +117,14 @@ const concerns = new Concerns(engine.db)
 const patrolHost = new PatrolHost(engine)
 const patrol = new Patrol(patrolHost)
 const fixtureHome = test && process.env.OPENGOD_TEST_PROJECTS === '1' ? realpathSync(join(home,'../fixture-home')) : undefined
+// In test mode a missing fixture must never fall back to the signed-in user's home.
+const agentHome = test ? fixtureHome ?? home : homedir()
+const memoryEnabled = () => engine.dialogue.enabled('ignorePreferences')
+let memoryAgents: string[] = []
+async function detectMemoryAgents() {
+  memoryAgents = memoryEnabled() ? await availableAgentMemory(agentHome) : []
+}
+await detectMemoryAgents()
 const projects = new ProjectIndex(test ? signal=>fixtureHome?discoverProjects(signal,fixtureHome):Promise.resolve([]) : discoverProjects)
 const discoverable = () => (!test || !!fixtureHome) && process.platform === 'darwin' && engine.dialogue.enabled('ignorePreferences') && engine.dialogue.enabled('ignoreInitiative')
 const discoveryOn = () => discoverable() && engine.dialogue.enabled('ignoreProjects')
@@ -192,7 +202,7 @@ const api = createServer(async (req, res) => {
       return json({
         items: records.filter(i=>i.thread?.mode!=='talk'),
         messages: records.filter(i=>i.thread?.mode==='talk'),
-        memory: {...engine.dialogue.memory(), projects:engine.dialogue.knowledge.list()},
+        memory: {...engine.dialogue.memory(), agents:memoryEnabled() ? memoryAgents : [], projects:engine.dialogue.knowledge.list()},
         activity: projectActivity(records),
         release: '0.7.0',
         waitingForCodex: waitingForCodex(records),
@@ -425,12 +435,25 @@ const api = createServer(async (req, res) => {
         if (!item) throw new Conflict('页面设置已更改，请刷新后继续')
         return json({ id:item.id })
       }
+      case '/api/memory/preview':
+      case '/api/memory/import': {
+        const preview = path === '/api/memory/preview'
+        if (preview) z.strictObject({}).parse(input)
+        if (!memoryEnabled()) throw new Conflict('长期记忆已停用')
+        // Re-read on confirmation. Never trust a client-supplied line, path or list index.
+        const rows = await readAgentMemory(agentHome)
+        const choices = memoryChoices(engine.dialogue, team.automatic, rows)
+        if (preview) return json(choices)
+        engine.tx(() => saveChoices(engine.dialogue, choices, input))
+        return json({ok:true})
+      }
       case '/api/memory/forget-project':
         patrol.forgetProfile(z.uuid().parse(input.id))
         return json({ok:true})
       case '/api/memory': {
         const why = engine.tx(()=>engine.dialogue.change(input))
         if(why) throw new Conflict(why)
+        if(input.action==='use') await detectMemoryAgents()
         refreshProjects()
         return json({ok:true})
       }

@@ -355,7 +355,7 @@ try {
   const dialog=p.locator('dialog')
   const stream=p.locator('.talkHistory')
   await stream.getByText(/最容易守住的半天/).waitFor()
-  await stream.getByText('已记住',{exact:true}).waitFor()
+  await p.locator('.memoryButton',{hasText:'记忆 · 1'}).waitFor()
   const follow=p.getByLabel('交代目标')
   await follow.fill('她喜欢骑车。')
   await follow.press('Enter')

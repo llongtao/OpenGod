@@ -63,20 +63,6 @@
   padding: 5px 9px;
   font-size: 13px;
 }
-.aura {
-  width: 27px;
-  height: 27px;
-  display: inline-grid;
-  place-items: center;
-  color: white;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 75% 83%, #ebc3ff, transparent 53%),
-    radial-gradient(circle at 15% 40%, #98c7ff, transparent 57%), #664bee;
-  box-shadow:
-    0 0 0 3px #eeeaff,
-    0 0 14px 3px #6953f421;
-}
 main section.oneHome {
   display: flex;
   flex-direction: column;
@@ -100,35 +86,44 @@ main section.oneHome {
 .oneHome .stream {
   padding: 18px 0;
 }
-.greeting {
-  text-align: center;
-  padding: clamp(48px, 15vh, 190px) 0 clamp(36px, 9vh, 116px);
+button.previewButton {
+  background: #ffffffb8;
+  color: #5146ce;
+  border: 1px solid #dad5ff;
+  border-radius: 22px;
+  padding: 10px 17px;
+  font-size: 14px;
 }
-.greeting h1 {
-  font-weight: 600;
-  font-size: clamp(22px, 3vw, 31px);
-  letter-spacing: 1px;
+.memoryList {
+  display: grid;
+  gap: 8px;
+  max-height: 43dvh;
+  overflow-y: auto;
 }
-.greeting p {
-  color: #686d86;
-  font-size: 15px;
-  line-height: 1.95;
+.memoryPreview .memoryList label {
+  border: 1px solid var(--border);
+  padding: 12px 14px;
+  border-radius: 12px;
+  gap: 12px;
+  cursor: pointer;
+  line-height: 1.6;
 }
-.greeting .aura {
-  width: 70px;
-  height: 70px;
-  margin-bottom: 28px;
-  box-shadow:
-    0 0 0 9px #e7e2ff83,
-    0 0 0 18px #ece9ff73,
-    0 0 54px #6757d45b;
+.memoryPreview .memoryList label.picked {
+  border-color: #b9b2ff;
+  background: #f5f4ff;
 }
-.greeting svg rect {
-  fill: transparent;
+.memoryList small {
+  display: block;
 }
-.greeting svg {
-  width: 43px;
-  height: 43px;
+.memoryPreview .row {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.memoryPreview .row small {
+  margin-right: auto;
+}
+.memoryPreview p {
+  line-height: 1.7;
 }
 .composerDock {
   width: min(92%, 795px);
@@ -245,9 +240,6 @@ main section.oneHome {
   }
   .oneHome .stream {
     padding: 10px 0;
-  }
-  .greeting {
-    padding-top: 12vh;
   }
   .oneHome .myWords {
     max-width: 92%;
