@@ -7,7 +7,7 @@ import type { Meter } from './meter.ts'
 export const names = { codex: 'Codex', devin: 'Devin', gemini: 'Gemini' }
 const all = Object.keys(names) as Provider[]
 function collaborative(i: Item) {
-  return i.origin === '手动协作' && !i.project && !i.spec.source
+  return i.origin === '手动协作' && !i.project && !i.spec.source && !i.thread?.lookup && !i.thread?.pulse?.web
 }
 export function priority(i: Item, author?: Provider, enabled: Provider[] = all): Provider[] {
   if (!collaborative(i)) return enabled.includes('codex') ? ['codex'] : []

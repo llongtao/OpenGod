@@ -1,4 +1,6 @@
 import { initializeAtlas, manualLinks, rankMemory, relations, normalize } from './recall.ts'
+import {plainRanking} from './public-web.ts'
+import {lookup,profileQuestion} from './intent.ts'
 import { ProjectKnowledge } from './project-history.ts'
 import { z } from 'zod'
 import type { DatabaseSync } from 'node:sqlite'
@@ -13,6 +15,23 @@ export type Thread = {
   mode: 'talk' | 'task'
   observation?: string[]
   investigation?: boolean
+  lookup?: import('./intent.ts').Lookup
+  pulse?:import('./attention.ts').Pulse
+  notice?:boolean
+  focusId?:string
+  focusAction?:string
+  flow?:boolean
+  received?:number
+  parts?:string[]
+  batch?:string[]
+  waiting?:string
+  sorting?:string
+  separate?:boolean
+  folded?:string
+  automaticTools?: boolean
+  needs?: 'read'|'write'|'file'
+  amended?: boolean
+  sourceUrl?: string
   inspection?: {root:string;identity:string;digest:string;branch:string}
   noLearning?: boolean
   noInitiative?: boolean
@@ -36,15 +55,32 @@ export type Preference = {
   version?: number
 }
 export type Context = {
+  hypotheses?:string[]
   understand?: Understanding
   signals?: string[]
   preferences: string[]
   previous: { question: string; status: string; choice?: string; answer?: string; pending?: string }[]
 }
+// Include different topics and sources even if the question repeats none of their words.
+function profileNotes(notes: Preference[]) {
+  const groups = new Map<string,Preference[]>()
+  for(const p of notes){
+    const key=p.importedFrom??p.topic??'manual'
+    if(!groups.has(key))groups.set(key,[])
+    groups.get(key)!.push(p)
+  }
+  const selected=new Set<Preference>()
+  for(let depth=0;selected.size<Math.min(12,notes.length);depth++){
+    for(const group of groups.values())if(group[depth]&&selected.size<12)selected.add(group[depth])
+  }
+  return notes.filter(p=>selected.has(p)).map(p=>({p,reason:'个人回顾 · 不同主题'}))
+}
 const message = z
   .strictObject({
     request: z.uuid(),
     thread: z.uuid().optional(),
+    room: z.uuid().optional(),
+    stream:z.boolean().optional(),
     mode: z.enum(['talk', 'task', 'auto', 'inspect']),
     spec: specSchema,
     collaborate: z.boolean().default(false)
@@ -183,8 +219,9 @@ export class Dialogue {
     )
   }
   submit(engine: Engine, input: unknown, automatic: boolean, inspection?: Thread['inspection']) {
-    const { request, thread, mode, spec, collaborate } = message.parse(input)
+    const { request, thread, room, stream, mode, spec, collaborate } = message.parse(input)
     if(inspection && mode!=='inspect')return
+    if(room&&thread||stream&&mode!=='auto')return
     if (mode === 'inspect' && (collaborate || thread)) return
     let origin = collaborate && automatic ? '手动协作' : '手动交代'
     // Old tabs may still name an earlier turn. Never use this to widen who sees its history.
@@ -198,10 +235,16 @@ export class Dialogue {
       origin = prior.origin
     }
     const key = 'talk:' + request
-    const kind = mode === 'inspect' ? 'talk' : mode === 'auto' ? (background(spec.goal) ? 'task' : 'talk') : mode
+    const suggested=mode==='auto'?lookup(spec.goal):undefined
+    // The model distinguishes one-off requests from open-ended follow-ups, including public topics.
+    const web=!stream||suggested?.kind==='page'||plainRanking(spec.goal)?suggested:undefined
+    const kind = suggested ? 'talk' : mode === 'inspect' ? 'talk' : mode === 'auto' ? (background(spec.goal) ? 'task' : 'talk') : mode
     const item = engine.create(spec, key, origin, undefined, undefined, undefined, {
-      id: timeline,
+      id: room??timeline,
+      ...(stream&&mode==='auto'?{flow:true}:{}),
       mode: kind,
+      ...(mode==='auto'?{automaticTools:true}:{}),
+      ...(web?{lookup:web}:{}),
       ...(mode === 'inspect' ? { investigation: true, noInitiative: true, inspection } : {})
     })
     return item
@@ -230,7 +273,7 @@ export class Dialogue {
   context(i: Item, dispatch = false): Context | undefined {
     if (!i.thread || i.project || i.spec.source) return
     const memory = this.memory()
-    if (i.thread.investigation) return { previous: [], preferences: [] }
+    if (i.thread.investigation || i.thread.lookup) return { previous: [], preferences: [] }
     if (i.thread.observation) {
       const notes = memory.enabled && !i.thread.noLearning
         ? memory.preferences.filter(p => p.origin === i.origin && !p.importedFrom) : []
@@ -247,6 +290,7 @@ export class Dialogue {
       .prepare(
         `SELECT data FROM items WHERE json_extract(data,'$.thread.id') IS NOT NULL
      AND json_extract(data,'$.thread.observation') IS NULL
+     AND json_extract(data,'$.thread.id')=? AND json_extract(data,'$.thread.folded') IS NULL
      AND json_extract(data,'$.origin')=? AND rowid<(SELECT rowid FROM items WHERE id=?)
      AND NOT EXISTS(SELECT 1 FROM omitted_turns WHERE item=items.id)
      AND NOT EXISTS(SELECT 1 FROM recall_log l LEFT JOIN memory_meta m USING(id)
@@ -255,12 +299,12 @@ export class Dialogue {
                     WHERE u.item=items.id AND (?=0 OR f.id IS NULL OR f.changes!=u.revision))
      ORDER BY rowid DESC LIMIT 8`
       )
-      .all(i.origin, i.id, Number(allowImports),Number(allowImports))
+      .all(i.thread.id,i.origin, i.id, Number(allowImports),Number(allowImports))
     const previous: Context['previous'] = []
     let budget = 10000
     for (const row of rows) {
       const old: Item = JSON.parse(String(row.data))
-      if (old.thread?.investigation) continue
+      if (old.thread?.investigation||old.thread?.notice) continue
       if (old.project || old.spec.source || old.status === 'stopped' || isPrivate(old.spec.goal))
         continue
       const entry = {
@@ -286,6 +330,7 @@ export class Dialogue {
     ) : []
     const links=manualLinks(this.db)
     const ranked=basis ? eligible.map(p=>({p,reason:'主动准备依据'})) :
+      profileQuestion(i.spec.goal) ? profileNotes(eligible) :
       rankMemory(i.spec.goal,eligible,relations(eligible,links))
     const chosen=ranked.map(r=>r.p)
     const understand=this.mind.inputs(i,dispatch,chosen)

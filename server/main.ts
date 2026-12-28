@@ -34,6 +34,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
 import { Engine, Conflict } from './engine.ts'
 import { notifyDecision } from './decision-notification.ts'
+import { collect } from './flow.ts'
+import { readPublic } from './public-web.ts'
 import { Codex, probe } from './codex.ts'
 import { scan } from './inbox.ts'
 import type { Agent } from './codex.ts'
@@ -58,6 +60,7 @@ const agent: Agent = test
 const engine = new Engine(join(home, 'store.sqlite'), agent, home, test ? undefined : notifyDecision)
 const team = new Team(engine.db, join(realpathSync(home), 'runs'))
 if (agent instanceof Codex) agent.team = team
+if(!test || process.env.OPENGOD_TEST_PUBLIC_WEB==='1') engine.publicReader=readPublic
 engine.agentHold = (item) => team.hold(item)
 const codexInfo = () => test ? { ok: true, version: '模拟测试' } :
   team.enabled('codex') ? probe() : { ok: false, version: 'Codex 已关闭' }
@@ -116,6 +119,12 @@ engine.dialogue.mind.signals = () => {
 const chatAuth = chatLogin((source) => void chats.check(source), test)
 const initiative = new Initiative(careHost(engine))
 const concerns = new Concerns(engine.db)
+engine.attention.origin=()=>team.automatic?'手动协作':'手动交代'
+engine.attention.signals=()=>sense.isEnabled()?sense.state().items.slice(0,12).map(x=>[x.source,x.kind,x.category,new Date(x.at).toISOString().slice(0,16)].join(' · ')):[]
+engine.attention.notify=()=>{
+  if(!test&&process.platform==='darwin')execFile('/usr/bin/osascript',['-e','display notification "有新进展，打开对话查看。" with title "OpenGod"'],{timeout:5000},()=>{})
+}
+engine.db.exec('CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,title TEXT)')
 const patrolHost = new PatrolHost(engine)
 const patrol = new Patrol(patrolHost)
 const fixtureHome = test && process.env.OPENGOD_TEST_PROJECTS === '1' ? realpathSync(join(home,'../fixture-home')) : undefined
@@ -134,13 +143,20 @@ function refreshProjects(){
   if (!discoveryOn() || engine.stopped) projects.clear()
   else if(!engine.paused) void projects.refresh(true)
 }
+// Reuse is opt-in and limited to this process, project identity, branch and snapshot.
+const readGrants=new Map<string,{until:number;digest:string;branch:string}>()
+function activeReads(){
+  if(!discoveryOn()||!team.enabled('codex'))readGrants.clear()
+  for(const [id,g] of readGrants)if(g.until<=Date.now())readGrants.delete(id)
+  return Object.fromEntries([...readGrants].map(([id,g])=>[id,g.until]))
+}
 function projectActivity(records:ReturnType<Engine['list']>){
   const patrols=patrol.list()
   const busy=records.flatMap(i=>i.project&&!terminal(i.status)?[i.project.config.root]:[])
   busy.push(...patrols.filter(p=>p.active).map(p=>p.root))
   const enabled=discoveryOn()
   const rows=enabled ? projects.rows : []
-  return {enabled,available:discoverable(),scanning:projects.scanning,rows,
+  return {enabled,available:discoverable(),scanning:projects.scanning,rows,reads:activeReads(),
     candidate:recommend(rows,busy,[...patrols,...records.flatMap(i=>i.project?.discovery&&terminal(i.status)?[{root:i.project.config.root,updated:i.updated}]:[])])?.id}
 }
 refreshProjects()
@@ -200,9 +216,11 @@ const api = createServer(async (req, res) => {
       return json({ enabled, paused })
     }
     if (req.method === 'GET' && path === '/api/state') {
-      const records = engine.list()
+      const records = engine.list().filter(i=>!i.thread?.folded&&!i.thread?.pulse)
       const memory = engine.dialogue.memory(true)
       return json({
+        rooms:engine.db.prepare('SELECT id,title FROM rooms ORDER BY rowid').all(),
+        attention:{tracks:engine.attention.list().filter(w=>w.origin===engine.attention.origin()),notes:engine.attention.notes().filter(n=>n.origin===engine.attention.origin())},
         items: records.filter(i=>i.thread?.mode!=='talk'),
         messages: records.filter(i=>i.thread?.mode==='talk'),
         memory: {...memory, agents:memoryEnabled() ? memoryAgents : [], projects:engine.dialogue.knowledge.list()},
@@ -243,7 +261,9 @@ const api = createServer(async (req, res) => {
         const { name, on } = z
           .strictObject({ name: z.enum(['automatic', 'metering', 'codex', 'devin', 'gemini']), on: z.boolean() })
           .parse(input)
+        if(name==='automatic'&&team.automatic!==on||name==='codex'&&!on)engine.attention.cancel()
         team.set(name, on)
+        if(name==='codex'&&!on)readGrants.clear()
         if (name === 'codex') info = codexInfo()
         return json({ ok: true })
       }
@@ -387,8 +407,14 @@ const api = createServer(async (req, res) => {
       case '/api/concerns/act':
         concerns.act(input)
         return json({ ok: true })
+      case '/api/projects/revoke-read': {
+        const {id}=z.strictObject({id:z.string().regex(/^[a-f0-9]{64}$/)}).parse(input)
+        readGrants.delete(id)
+        return json({ok:true})
+      }
       case '/api/projects/enable': {
         const {enabled}=z.strictObject({enabled:z.boolean()}).parse(input)
+        if(!enabled)readGrants.clear()
         if(enabled&&!discoverable()) throw new Conflict('请先开启长期记忆和主动跟进')
         engine.db.prepare(enabled?"DELETE FROM settings WHERE key='ignoreProjects'":"INSERT OR IGNORE INTO settings VALUES('ignoreProjects','1')").run()
         refreshProjects()
@@ -446,21 +472,65 @@ const api = createServer(async (req, res) => {
         )
         return json({ ...info, standards: engine.projectStandards(info.identity) })
       }
+      case '/api/room':{
+        const {id,title}=z.strictObject({id:z.uuid(),title:z.string().trim().min(1).max(48)}).parse(input)
+        engine.db.prepare('INSERT INTO rooms VALUES(?,?)').run(id,title)
+        return json({id})
+      }
+      case '/api/focus':{
+        const {id,rev,action}=z.strictObject({id:z.uuid(),rev:z.number().int(),action:z.enum(['activate','pause','resume','stop'])}).parse(input)
+        if(!engine.attention.control(id,rev,action))throw new Conflict('关注已变化或主动跟进已关闭')
+        return json({ok:true})
+      }
+      case '/api/insights/dismiss':{
+        engine.attention.dismiss(z.string().length(64).parse(input.id))
+        return json({ok:true})
+      }
+      case '/api/dialogue/amend': {
+        const {id,rev,extra,request}=z.strictObject({id:z.uuid(),rev:z.number().int(),extra:z.string().trim().min(1).max(12000),request:z.uuid()}).parse(input)
+        return json({id:engine.amend(id,rev,extra,request).id})
+      }
       case '/api/dialogue': {
+        if(input?.room!==undefined&&!engine.db.prepare('SELECT 1 FROM rooms WHERE id=?').get(z.uuid().parse(input.room)))throw new Conflict('侧聊不存在')
         let inspection
+        let readScope:'once'|'session'|'reuse'='once'
+        if(input?.pickRead!==undefined){
+          if(input.pickRead!==true||input.mode!=='inspect'||input.collaborate||input.inspectProject!==undefined||test||process.platform!=='darwin'||!team.enabled('codex'))
+            throw new Conflict('本机目录选择需要 macOS 和已开启的 Codex')
+          const {stdout}=await promisify(execFile)('/usr/bin/osascript',
+            ['-e','POSIX path of (choose folder with prompt "仅本次允许 Codex 只读检查所选项目副本，相关源码可能发送给 Codex。取消则不读取。")'],
+            {timeout:120000}).catch(()=>({stdout:''}))
+          if(!stdout.trim())return json({cancelled:true})
+          const {root,identity,digest,branch}=await inspectVersion(stdout.trim(),realpathSync(home))
+          if(!team.enabled('codex'))throw new Conflict('Codex 已关闭')
+          inspection={root,identity,digest,branch}
+          delete input.pickRead
+        }
         if(input?.inspectProject!==undefined){
           const id=z.string().regex(/^[a-f0-9]{64}$/).parse(input.inspectProject)
+          readScope=z.enum(['once','session','reuse']).default('once').parse(input.readScope)
+          delete input.readScope
           if(input.mode!=='inspect'||input.collaborate)throw new Conflict('源码检查仅限 Codex 只读排查')
           const current=()=>discoveryOn()&&team.enabled('codex')&&projects.rows.find(r=>r.id===id)?.root
           const root=current()
           if(!root)throw new Conflict('未找到可检查的项目')
           const {identity,digest,branch}=await inspectVersion(root,realpathSync(home))
           if(identity!==id||current()!==root)throw new Conflict('项目已变化')
+          if(readScope==='reuse'){
+            const grant=readGrants.get(id)
+            if(!grant||grant.until<=Date.now()||grant.digest!==digest||grant.branch!==branch){
+              readGrants.delete(id)
+              throw new Conflict('授权已过期或项目版本已变化，请重新发送并核对本次读取范围')
+            }
+          }
           inspection={root,identity,digest,branch}
           delete input.inspectProject
         }
         const item = engine.dialogue.submit(engine, input, team.automatic,inspection)
         if (!item) throw new Conflict('页面设置已更改，请刷新后继续')
+        if(item.thread?.flow)collect(engine,item)
+        if(inspection&&readScope==='session'&&item.thread?.inspection?.digest===inspection.digest)
+          readGrants.set(inspection.identity,{until:Date.now()+30*60000,digest:inspection.digest,branch:inspection.branch})
         return json({ id:item.id })
       }
       case '/api/memory/atlas':
@@ -483,6 +553,8 @@ const api = createServer(async (req, res) => {
         return json({ok:true})
       case '/api/memory': {
         const why = engine.tx(()=>engine.dialogue.change(input))
+        if(!engine.attention.enabled())engine.attention.cancel()
+        if(!discoveryOn())readGrants.clear()
         if(why) throw new Conflict(why)
         if(input.action==='use') await detectMemoryAgents()
         refreshProjects()
@@ -522,6 +594,7 @@ const api = createServer(async (req, res) => {
         desktop.close()
         chats.close()
         engine.setPaused(z.boolean().parse(input.paused))
+        if(engine.paused)engine.attention.cancel()
         return json({ ok: true })
       default:
         return json({ error: '未知操作' }, 404)
@@ -546,7 +619,10 @@ api.listen(port, '127.0.0.1', () => {
   setInterval(() => {
     if (!engine.paused && !engine.stopped) {
       if (team.enabled('codex') || (team.automatic && (team.enabled('gemini') || team.enabled('devin'))))
-        engine.dialogue.mind.watch(engine, team.automatic)
+        {
+          engine.dialogue.mind.watch(engine, team.automatic)
+          engine.attention.tick()
+        }
       concerns.prepare(Date.now(), (item) => {
         const task = {
           promise: '为兑现这项承诺准备一个最小行动清单和一条可编辑的简短消息。',
@@ -586,6 +662,7 @@ api.listen(port, '127.0.0.1', () => {
 })
 function shutdown() {
   engine.stopped = true
+  for(const ctrl of engine.active.values())ctrl.abort()
   mobile?.close()
   wx.cancel()
   chatAuth.close()

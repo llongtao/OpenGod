@@ -27,7 +27,7 @@ export function packRuntime(root, notices) {
     copy(key)
     for (const child of Object.keys(deps[key].dependencies || {})) pack(child)
   }
-  for (const name of ['diff', 'ignore', 'quickjs-emscripten', 'zod']) pack(name)
-  for (const name of ['lucide-react', 'react', 'react-dom', 'scheduler'])
+  for (const name of ['diff', 'ignore', 'quickjs-emscripten', 'zod', 'playwright-core']) pack(name)
+  for (const name of ['lucide-react', 'react', 'react-dom', 'scheduler', 'playwright-core'])
     cpSync('node_modules/' + name + '/LICENSE', join(notices, name + '-LICENSE'))
 }

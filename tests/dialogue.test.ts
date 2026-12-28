@@ -384,7 +384,10 @@ test('free-form model evidence, correction, restart, isolation, forgetting and i
     const text = '每回翻三四个窗口才能找到同一个决定，心都累了。'
     const { input } = await a.send(text, reply([add('希望减少交接时的窗口切换', '翻三四个窗口')]))
     assert.equal(a.seen[0].context?.understand?.initiative, true)
-    assert.equal(responseFor(a.seen[0]), reflectionSchema)
+    const schema=responseFor(a.seen[0])
+    assert.deepEqual({...schema.shape}, {...reflectionSchema.shape, next:Reflect.get(schema.shape,'next')})
+    assert.ok(schema.safeParse({...reply(),next:'answer'}).success)
+    assert.ok(!schema.safeParse({...reply(),next:'execute-shell'}).success)
     const first = a.mem()[0]
     assert.equal(first.quote, '翻三四个窗口')
     a.db.db.close()

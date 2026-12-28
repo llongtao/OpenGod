@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import {Answer} from './answer.tsx'
 import type { Concern } from '../server/concerns.ts'
 import type { Item } from '../server/domain.ts'
 import type { Preference } from '../server/dialogue.ts'
@@ -253,7 +254,12 @@ export function Conversation({
   const update = recent.map((i) => i.id + i.status).join()
   useEffect(() => {
     const node = log.current
-    if (node && follow.current) node.scrollTop = node.scrollHeight
+    if (node && follow.current) {
+      node.scrollTop = node.scrollHeight
+      const latest=node.querySelector<HTMLElement>('.turn:last-of-type')
+      if(last?.status==='passed'&&latest?.id==='turn-'+last.id&&latest.offsetHeight>node.clientHeight)
+        node.scrollTop+=latest.getBoundingClientRect().top-node.getBoundingClientRect().top-16
+    }
   }, [update])
   useEffect(() => {
     const node = log.current
@@ -287,6 +293,7 @@ export function Conversation({
           </button>
         )}
         {recent.map((i) => {
+          if(i.thread?.waiting)return <div className="myWords" key={i.id}>{i.spec.goal}</div>
           const talk = i.thread!.mode === 'talk',
             d = i.decision,
             done = i.status === 'passed'
@@ -295,7 +302,7 @@ export function Conversation({
             concerns.find((c) => c.conversationItem === i.id)
           return (
             <div className="turn" id={'turn-' + i.id} key={i.id}>
-              {!i.thread!.proactive && <div className="myWords">{i.spec.goal}</div>}
+              {!i.thread!.proactive && (i.thread!.parts??[i.spec.goal]).map((part,index)=><div key={index} className="myWords">{part}</div>)}
               <div className="voice">
                 <strong>OpenGod</strong>
                 {!talk && badge(i)}
@@ -310,7 +317,8 @@ export function Conversation({
                 </time>
               </div>
               {i.thread!.skipped && <small>本轮回复已保留，记忆分析未通过校验。</small>}
-              {i.thread!.proactive && (
+              {i.thread!.notice&&<details className="basis"><summary>为什么现在告诉我</summary>{i.thread!.why}</details>}
+              {i.thread!.proactive && !i.thread!.notice && (
                 <div className="proactive">
                   <strong>{i.spec.title}</strong>
                   {i.thread!.why && <p>{i.thread!.why}</p>}
@@ -340,11 +348,11 @@ export function Conversation({
               {i.status === 'decision' ? (
                 decision(i)
               ) : done ? (
-                <div className="reply">{i.results.at(-1)?.text}</div>
+                <div className="reply"><Answer text={i.results.at(-1)?.text}/>{i.thread?.sourceUrl&&i.thread.lookup?.kind==='page'&&<small><a href={i.thread.sourceUrl} target="_blank" rel="noreferrer">查看原网页</a></small>}</div>
               ) : (
                 <div className="reply">
                   {talk && i.status === 'running'
-                    ? '正在思考…'
+                    ? i.thread?.batch?'正在整理消息…':i.thread?.amended?'正在按补充要求调整…':i.thread?.sourceUrl?'正在整理网页内容…':i.thread?.lookup?.kind==='trending'?'正在读取 GitHub Trending…':i.thread?.lookup?'正在查阅公开资料…':i.thread?.inspection?'正在核对项目副本…':'正在思考…'
                     : !talk && ['running', 'queued'].includes(i.status) && !i.wait
                       ? '我在后台推进，你可以继续聊。  ' + i.note
                       : i.note}

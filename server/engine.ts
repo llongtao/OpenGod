@@ -1,3 +1,8 @@
+import { plainRanking,rankingResult,type Evidence } from './public-web.ts'
+import {lookup,allowPublic} from './intent.ts'
+import {isPrivate} from './learning.ts'
+import {Attention} from './attention.ts'
+import {batchItems,partition} from './flow.ts'
 import { preparePatrol, removeTree } from './project-io.ts'
 import { join } from 'node:path'
 import { Dialogue, type Thread } from './dialogue.ts'
@@ -12,6 +17,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import {
   specSchema,
+  canRoute,
   hash,
   titles,
   terminal,
@@ -35,13 +41,16 @@ export function alive(pid: number) {
   }
 }
 export class Engine {
+  attention: Attention
   dialogue: Dialogue
   db: DatabaseSync
   agent: Agent
+  publicReader?: (goal:string,signal:AbortSignal)=>Promise<Evidence|undefined>
   agentHold?: (item: Item) => string | undefined
   store?: string
   projects?: ProjectRunner
   active = new Map<string, AbortController>()
+  private heldReturns=new Map<string,{id:string;value:unknown;failure?:string}>()
   now = () => Date.now()
   stopped = false
   inspecting = false
@@ -64,6 +73,7 @@ export class Engine {
       CREATE UNIQUE INDEX IF NOT EXISTS live ON attempts(item) WHERE ended IS NULL;
       CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);`)
     this.dialogue = new Dialogue(this.db)
+    this.attention = new Attention(this)
     // Older servers persisted either a scheduled wait or just a note and due time.
     // Release only this retired policy. Re-evaluate optional pacing on dispatch.
     this.tx(() => {
@@ -337,6 +347,34 @@ export class Engine {
       return this.save(i, '已选择「' + d.options[index].label + '」，自动续办')
     })
   }
+  amend(id:string,rev:number,extra:string,request:string){
+    const saved=this.tx(()=>{
+      const key='amend:'+request
+      const seen=this.db.prepare('SELECT item,content FROM requests WHERE key=?').get(key)
+      if(seen){
+        if(seen.item!==id||seen.content!==hash(extra))throw new Conflict('补充内容已变化')
+        return this.get(id)
+      }
+      const i=this.get(id)
+      if(!i.thread||i.thread.batch||i.thread.sorting||i.thread.waiting||i.thread.investigation||i.thread.observation||i.thread.proactive||i.project||i.spec.source||i.spec.choice||i.decision||i.rev!==rev||!['queued','running'].includes(i.status))throw new Conflict('事项已变化，请重新发送补充要求')
+      const goal=i.spec.goal+'\n补充要求：'+extra
+      i.spec=specSchema.parse({...i.spec,goal})
+      i.thread.lookup=lookup(goal)
+      delete i.thread.needs
+      if(i.thread.lookup)i.thread.mode='talk'
+      delete i.thread.sourceUrl
+      i.thread.amended=!!i.attempt
+      i.stage=i.thread.mode==='talk'?'work':'plan'
+      i.plan=[];i.results=[];i.feedback='';i.errors=0;i.repairs=0;i.due=0
+      delete i.wait
+      this.db.prepare('DELETE FROM memory_snapshot WHERE item=?').run(id)
+      this.db.prepare('DELETE FROM recall_log WHERE item=?').run(id)
+      this.db.prepare('INSERT INTO requests VALUES(?,?,?)').run(key,hash(extra),id)
+      return this.save(i,'收到补充要求，按新要求重新处理')
+    })
+    if(saved.attempt&&saved.thread?.amended)this.active.get(saved.attempt)?.abort()
+    return saved
+  }
   action(id: string, rev: number, action: 'pause' | 'resume' | 'stop' | 'retry') {
     const result = this.tx(() => {
       const i = this.get(id)
@@ -345,6 +383,8 @@ export class Engine {
         if (i.status === 'uncertain' || (action === 'pause' && ['paused', 'blocked'].includes(i.status)))
           throw new Conflict('请先核实当前执行')
         i.status = action === 'stop' ? 'stopped' : 'paused'
+        if(i.thread?.batch)delete i.thread.batch
+        if(i.thread?.sorting)delete i.thread.sorting
         return this.save(
           i,
           i.attempt
@@ -379,6 +419,11 @@ export class Engine {
     this.save(i, reason)
   }
   error(i: Item, message: string) {
+    if(i.thread?.pulse){
+      const w=this.attention.list().find(w=>w.id===i.thread?.pulse?.id)
+      if(w){w.failure='本轮未完成，将按计划再检查';this.attention.save(w)}
+      i.status='blocked';this.save(i,message);return
+    }
     const hold = this.agentHold?.(i)
     if (hold && (hold === message || message === '暂无可核实的订阅或免费额度'))
       return this.holdForAgent(i, hold)
@@ -563,6 +608,26 @@ export class Engine {
     }
   }
   accept(i: Item, raw: unknown) {
+    if(i.thread?.pulse)return this.attention.accept(i,raw)
+    if(canRoute(i)&&i.thread&&raw&&typeof raw==='object'&&'tracking' in raw&&'content' in raw&&typeof raw.content==='string'&&raw.content.trim()&&raw.content.length<=32000){
+      const {tracking,...rest}=raw
+      this.attention.apply(i,tracking)
+      raw=rest
+    }
+    this.db.prepare('DELETE FROM settings WHERE key=?').run('focus:'+i.id)
+    if(canRoute(i)&&i.thread&&raw&&typeof raw==='object'&&'next' in raw){
+      const {next,...response}=raw
+      raw=response
+      if(next==='search'&&!i.thread.focusId&&!i.thread.focusAction&&!isPrivate(i.spec.goal)&&allowPublic(i.spec.goal)&&!/https?:|我的|刚才|之前|我们|记忆|上次|公司|项目里|这个项目|私密|私人/i.test(i.spec.goal)){
+        // Never pass model-written queries, private history or tool outputs into public search.
+        this.db.prepare('DELETE FROM memory_snapshot WHERE item=?').run(i.id)
+        i.thread.lookup=lookup(i.spec.goal)??{kind:'search'}
+        i.status='queued'
+        this.save(i,'正在查证公开资料')
+        return
+      }
+      if(next==='read'||next==='write'||next==='file')i.thread.needs=next
+    }
     if (i.project) {
       const rejection = (raw as { rejection?: string })?.rejection
       if (rejection) return this.rejectProject(i, rejection)
@@ -665,14 +730,30 @@ export class Engine {
     this.tx(() => {
       const i = this.get(id)
       if (i.attempt !== attempt) return
-      if (this.dialogue.shouldStop(i)) i.status='stopped'
-      const discarded = i.status === 'stopped' || i.status === 'paused'
+      if(i.thread?.sorting&&i.status==='running'){
+        const sort=this.get(i.thread.sorting)
+        if(sort.thread?.batch?.includes(id)&&this.now()-(sort.thread.received??0)<60000&&['queued','running'].includes(sort.status)&&!this.agentHold?.(sort)){
+          this.heldReturns.set(attempt,{id,value,failure})
+          return
+        }
+        delete i.thread.sorting
+      }
+      if (i.thread?.pulse?!this.attention.valid(i):this.dialogue.shouldStop(i)) i.status='stopped'
+      const discarded = i.status === 'stopped' || i.status === 'paused' || !!i.thread?.amended
       this.db
         .prepare('UPDATE attempts SET ended=?,outcome=? WHERE id=?')
         .run(this.now(), discarded ? 'discarded' : failure ? 'error' : 'returned', attempt)
       delete i.attempt
+      if(i.thread?.amended){
+        delete i.thread.amended
+        if(i.status==='running'){i.status='queued';this.save(i,'按补充要求重新排队');return}
+      }
       if (discarded) {
         this.save(i, i.status === 'paused' ? '已暂停，本轮结果已丢弃' : '已终止，本轮结果已丢弃')
+        return
+      }
+      if(i.thread?.batch){
+        partition(this,i,failure?null:value)
         return
       }
       if (failure) {
@@ -692,7 +773,7 @@ export class Engine {
     for (const a of rows) {
       const id = String(a.item),
         attempt = String(a.id)
-      if (this.active.has(attempt)) continue
+      if (this.active.has(attempt)||this.heldReturns.has(attempt)) continue
       const i = this.get(id)
       if (!a.pid) {
         // A host can die between committing a launch intent and receiving its PID.
@@ -701,6 +782,7 @@ export class Engine {
         try {
           receipt = (i.project ? this.projects! : this.agent).recover?.(attempt)
         } catch {}
+        if (receipt !== undefined && i.thread?.pulse?.web) { this.finish(id,attempt,undefined,"公开检索中断，未核实来源"); continue }
         if (receipt !== undefined) {
           this.finish(id, attempt, receipt)
           continue
@@ -716,7 +798,7 @@ export class Engine {
       }
       let result: unknown
       try {
-        result = (i.project ? this.projects! : this.agent).recover?.(attempt)
+        if(!i.thread?.pulse?.web)result = (i.project ? this.projects! : this.agent).recover?.(attempt)
       } catch {}
       this.finish(id, attempt, result, result === undefined ? '原执行已退出，未取得完整成果' : undefined)
     }
@@ -737,13 +819,24 @@ export class Engine {
   }
   tick() {
     if (this.stopped) return
+    for(const [attempt,r] of [...this.heldReturns]){
+      this.heldReturns.delete(attempt)
+      this.finish(r.id,attempt,r.value,r.failure)
+    }
     this.reconcile()
     if (this.paused) return
     this.dialogue.mind.flush(this)
     const lanes = this.lanes()
+    const talking=new Set(this.db.prepare("SELECT json_extract(data,'$.thread.id') as room FROM items WHERE json_extract(data,'$.attempt') IS NOT NULL AND json_extract(data,'$.thread.mode')='talk'").all().map(r=>String(r.room)))
     for (const i of this.runnable('queued')) {
       if (i.attempt || this.active.has(i.id)) continue
-      if(this.dialogue.shouldStop(i)){
+      if(i.thread?.waiting){
+        const leader=this.get(i.thread.waiting)
+        if(leader.thread?.batch&&['running','queued','uncertain'].includes(leader.status))continue
+        delete i.thread.waiting
+        this.save(i,'独立处理')
+      }
+      if(i.thread?.pulse?!this.attention.valid(i):this.dialogue.shouldStop(i)){
         i.status='stopped'
         this.tx(()=>this.save(i,'主动准备已关闭或原有记忆已失效，停止这份计划'))
         continue
@@ -763,7 +856,8 @@ export class Engine {
         continue
       }
       const talk = i.thread?.mode === 'talk'
-      if (talk ? lanes.chat >= 1 : lanes.work >= 2) continue
+      const sorting=!!i.thread?.batch
+      if(sorting?lanes.chat+lanes.work>=4:talk ? lanes.chat >= 2 || (talking.has(i.thread!.id)&&!i.thread?.separate) : lanes.work >= 2) continue
       const pace = i.project?.config.pace
       if (pace) {
         const now = this.now()
@@ -778,7 +872,7 @@ export class Engine {
           continue
         }
       }
-      if (talk) lanes.chat++
+      if (talk) {lanes.chat++;talking.add(i.thread!.id)}
       else lanes.work++
       this.dispatch(i)
     }
@@ -848,9 +942,27 @@ export class Engine {
       const {identity,branch}=copy.thread.inspection
       copy.projectPreferences=this.dialogue.knowledge.get(identity,branch)
     }
-    if (copy.thread) copy.context = this.dialogue.context(copy,true)
-    runner
-      .run(copy, ctrl.signal, (pid: number, provider?: string) => {
+    if(copy.thread?.batch)copy.segments=batchItems(this,copy).map(x=>x.spec.goal)
+    else if(copy.thread?.pulse)copy.order=this.attention.order(copy)
+    else if (copy.thread) {
+      copy.context = this.dialogue.context(copy,true)
+      if(canRoute(copy))this.attention.decorate(copy)
+    }
+    const run=async()=>{
+      if(!copy.segments&&this.publicReader&&copy.thread?.lookup?.url){
+        try{
+          copy.evidencePage=await this.publicReader(copy.spec.goal,ctrl.signal)
+        }catch{ /* Fall back to the provider's live search. */ }
+        ctrl.signal.throwIfAborted()
+        if(copy.evidencePage){
+          const fresh=this.get(i.id)
+          if(fresh.attempt!==attempt||!fresh.thread||fresh.status!=='running')throw Error('任务已更新')
+          fresh.thread.sourceUrl=copy.evidencePage.url
+          this.save(fresh,'已读取公开页面')
+          if(plainRanking(copy.spec.goal))return rankingResult(copy.evidencePage)
+        }
+      }
+      return runner.run(copy, ctrl.signal, (pid: number, provider?: string) => {
         this.db.prepare('UPDATE attempts SET pid=? WHERE id=?').run(pid, attempt)
         if (provider && i.origin === '手动协作') {
           const item = this.get(i.id)
@@ -858,7 +970,8 @@ export class Engine {
             this.save(item, provider + ' · ' + (i.thread?.mode === 'talk' ? '正在回复' : i.thread?.observation ? '检查运行变化' : titles[i.stage]))
         }
       })
-      .then(
+    }
+    run().then(
         (result) => this.finish(i.id, attempt, result),
         (e) => this.finish(i.id, attempt, null, e instanceof Error ? e.message : '执行失败')
       )

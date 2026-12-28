@@ -206,3 +206,27 @@ button.previewButton:not(:disabled):hover {
 .investigate strong {
   margin-top: 8px;
 }
+.manualTools{margin:0;padding:0;border:0;position:relative;color:#616e62}
+.manualTools summary{display:flex;cursor:pointer;padding:8px;list-style:none}
+.manualTools summary::-webkit-details-marker{display:none}
+.manualTools>div{position:absolute;bottom:42px;left:-30px;background:#fffef9;z-index:6;width:160px;padding:7px;border:1px solid #dddcd0;box-shadow:0 7px 28px #34392f20;border-radius:13px}
+.manualTools>div button{width:100%;justify-content:start}
+.scopeHint{color:#788075;font-size:12px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.grantOnce{font-size:13px;color:#465a4d;line-height:1.65;overflow-wrap:anywhere;background:#eeefe5;padding:8px 12px;border-radius:8px}
+.grantOnce button{margin-left:8px}
+.reply a{color:#276653;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.reply small{display:block;margin-top:12px}
+.reply code{white-space:pre-wrap;background:#edece2;padding:1px 4px}
+header button.roomChoice{font:600 17px 'Songti SC',serif;color:#25463a;max-width:24vw;white-space:nowrap;text-overflow:ellipsis;display:block;overflow:hidden}
+.roomList,.followPanel{display:grid;gap:12px;overflow-wrap:anywhere}
+.roomList p,.followPanel p{font-size:14px;line-height:1.7;color:var(--muted)}
+.roomList>button{justify-content:flex-start;white-space:normal}
+.roomList button[aria-pressed=true]{color:#255345;background:#e8ede3}
+.roomList form{display:flex;gap:10px}
+.roomList input{min-width:0;flex:1}
+.followCard{background:#f2f3eb;border:1px solid #d8ddce;padding:16px;border-radius:10px;display:grid;gap:9px;overflow-wrap:anywhere}
+.followCard small,.followCard summary{font-size:13px;color:#58665a}
+.followCard button{margin-right:8px;font-size:13px}
+.followCard details{margin:0}
+.oneHome .myWords+.myWords,.stream>.myWords{margin-top:8px}
+@media(max-width:620px){header .working{display:none}header .roomChoice,header .focusLaunch{padding:0 2px;font-size:13px}header .memoryButton{white-space:nowrap}}

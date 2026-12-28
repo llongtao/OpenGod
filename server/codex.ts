@@ -143,7 +143,7 @@ export class Codex implements Agent {
     const run = async (begin: (pid: number) => void) => {
       const source=i.thread?.inspection
       const runModel=()=>this.invoke(i.attempt!,!!i.project||!!source,!source&&i.stage==='work',schema,
-        i.project?projectPrompt(i):prompt(i),effortFor(i),signal,begin)
+        i.project?projectPrompt(i):prompt(i),effortFor(i),signal,begin,(!!i.order?.query||!!i.thread?.lookup)&&!i.segments&&!i.evidencePage&&!source&&!i.project,!!i.order?.query)
       if(!source)return runModel()
       if(i.origin!=='手动交代'||!i.thread?.investigation||i.project)throw Error('无效的检查范围')
       const work=join(this.root,i.attempt!,'work')
@@ -177,7 +177,9 @@ export class Codex implements Agent {
     instruction: string,
     effort: string,
     signal: AbortSignal,
-    started: (pid: number, provider?: string) => void
+    started: (pid: number, provider?: string) => void,
+    liveSearch=false,
+    requireLookup=false
   ) {
     const dir = join(this.root, id)
     mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -213,7 +215,7 @@ export class Codex implements Agent {
       ].flatMap((k) => ['--disable', k]),
       '--skip-git-repo-check',
       '-c',
-      'web_search="disabled"',
+      liveSearch ? 'web_search="live"' : 'web_search="disabled"',
       '-c',
       'model_reasoning_effort="' + effort + '"',
       '--output-schema',
@@ -223,6 +225,7 @@ export class Codex implements Agent {
       '-'
     ]
     signal.throwIfAborted()
+    let searched=false
     await new Promise<void>((resolve, reject) => {
       const child = spawn(command(), flags, {
         cwd,
@@ -252,6 +255,12 @@ export class Codex implements Agent {
       let record: ((m?: Meter) => void) | undefined
       createInterface({ input: child.stdout }).on('line', (line) => {
         limit = eventLimit(line) ?? limit
+        if(requireLookup&&line.includes('web_search')&&line.length<=65536){
+          try{
+            const event=JSON.parse(line)
+            if(event.type==='item.completed'&&['web_search','web_search_call'].includes(event.item?.type)&&event.item?.status!=='failed')searched=true
+          }catch{}
+        }
         if (record && line.length <= 65536 && line.includes('turn.completed')) {
           try {
             record(usageOf('codex', JSON.parse(line)))
@@ -287,6 +296,7 @@ export class Codex implements Agent {
       }
       child.stdin.end(instruction)
     })
+    if(requireLookup&&!searched)throw Error('没有可核实的公开检索记录')
     try {
       return this.recover(id)
     } catch {

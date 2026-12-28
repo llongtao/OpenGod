@@ -5,6 +5,7 @@ export type Activity = {
   enabled: boolean
   available: boolean
   scanning: boolean
+  reads?: Record<string,number>
   rows: ActiveProject[]
   candidate?: string
 }

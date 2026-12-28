@@ -9,7 +9,13 @@ export class Fake implements Agent {
   async run(i: Item, signal: AbortSignal, started: (pid: number) => void) {
     started(process.pid)
     await sleep(30, null, { signal })
+    if(i.segments)return {groups:[i.segments.map((_,n)=>n)]}
+    if(i.order)return {deliver:false,done:false,content:'',why:'',key:'',links:[],insights:[],afterMinutes:0,nextMinutes:60}
     if (i.thread?.mode==='talk') {
+      if(i.following&&process.env.OPENGOD_TEST_FOLLOW_FIXTURE){
+        const fixture=JSON.parse(process.env.OPENGOD_TEST_FOLLOW_FIXTURE)
+        if(fixture.quote===i.spec.goal)return {next:'answer',tracking:[fixture],content:'模拟回复',changes:[],proposals:[]}
+      }
       if (i.context?.understand?.imported) {
         const { facts, imported } = i.context.understand
         return { changes: [], proposals: [], content: '模拟上下文 · ' + facts[Object.keys(imported)[0]] }
