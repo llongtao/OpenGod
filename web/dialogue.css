@@ -1,0 +1,309 @@
+.voice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.voice {
+  margin: 18px 0 7px;
+  color: var(--blue);
+}
+.voice time {
+  color: var(--muted);
+  font-size: 12px;
+}
+.reply {
+  max-width: 96%;
+}
+.turnDetail > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 9px 0;
+}
+.turn .decisionCard {
+  margin: 8px 0;
+}
+.known p {
+  margin: 12px 0;
+  color: var(--muted);
+}
+.known .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.known .fact {
+  margin-top: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.known .fact span,
+.known form small {
+  flex: 1;
+}
+.known textarea {
+  width: 100%;
+  margin: 10px 0;
+}
+.revisit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  background: #f7f7fe;
+  padding: 13px;
+  border-radius: 14px;
+  color: #525081;
+}
+.revisit strong {
+  margin-right: auto;
+}
+.revisit button {
+  padding: 5px 9px;
+  font-size: 13px;
+}
+.aura {
+  width: 27px;
+  height: 27px;
+  display: inline-grid;
+  place-items: center;
+  color: white;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 75% 83%, #ebc3ff, transparent 53%),
+    radial-gradient(circle at 15% 40%, #98c7ff, transparent 57%), #664bee;
+  box-shadow:
+    0 0 0 3px #eeeaff,
+    0 0 14px 3px #6953f421;
+}
+main section.oneHome {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 72px);
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 38% -30%, #ece8ff, transparent 58%),
+    radial-gradient(ellipse at 84% 40%, #fff4e95c, transparent 56%), #fafbff;
+}
+.oneHome .talkHistory {
+  padding: 0 4%;
+  min-height: 0;
+}
+.oneHome .stream,
+.composerDock {
+  width: min(100%, 795px);
+  margin: 0 auto;
+}
+.oneHome .stream {
+  padding: 18px 0;
+}
+.greeting {
+  text-align: center;
+  padding: clamp(48px, 15vh, 190px) 0 clamp(36px, 9vh, 116px);
+}
+.greeting h1 {
+  font-weight: 600;
+  font-size: clamp(22px, 3vw, 31px);
+  letter-spacing: 1px;
+}
+.greeting p {
+  color: #686d86;
+  font-size: 15px;
+  line-height: 1.95;
+}
+.greeting .aura {
+  width: 70px;
+  height: 70px;
+  margin-bottom: 28px;
+  box-shadow:
+    0 0 0 9px #e7e2ff83,
+    0 0 0 18px #ece9ff73,
+    0 0 54px #6757d45b;
+}
+.greeting svg rect {
+  fill: transparent;
+}
+.greeting svg {
+  width: 43px;
+  height: 43px;
+}
+.composerDock {
+  width: min(92%, 795px);
+  padding: 8px 0 20px;
+  flex: none;
+}
+.composerDock .goalBox {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 6px 30px #3725810a;
+  padding: 14px 16px;
+  border-radius: 20px;
+}
+.composerDock .goalBox textarea {
+  min-height: 54px;
+  max-height: 25vh;
+  resize: none;
+}
+.composerDock .teamHint {
+  font-size: 12px;
+  padding: 0 4px;
+  color: #747893;
+}
+.oneHome .reply {
+  line-height: 1.9;
+  color: #242638;
+}
+.oneHome .turn {
+  margin: 18px 0 30px;
+}
+.oneHome .turn .voice {
+  margin: 22px 0 10px;
+}
+.oneHome .myWords {
+  background: #ebe8ff;
+}
+.oneHome .turnDetail > summary {
+  width: fit-content;
+}
+.oneHome .turnDetail[open] {
+  padding: 14px;
+  border-radius: 14px;
+  background: white;
+}
+.oneHome .detail {
+  overflow: hidden;
+}
+.oneHome .revisit {
+  margin: 10px 0;
+  background: transparent;
+  padding: 4px 0;
+  justify-content: flex-start;
+}
+.oneHome .revisit strong {
+  font-size: 13px;
+  font-weight: 400;
+  margin-right: 4px;
+}
+.oneHome .proactive {
+  color: #5146df;
+  margin-bottom: 8px;
+}
+.oneHome .otherWork {
+  font-size: 13px;
+  color: var(--muted);
+}
+.oneHome .otherWork summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.liveStrip {
+  display: flex;
+  gap: 6px;
+  padding: 0 2px 8px;
+  overflow: auto;
+}
+.liveStrip button {
+  font-size: 13px;
+  padding: 6px 10px;
+  border-radius: 15px;
+  background: white;
+  color: #534984;
+}
+.known .fact small {
+  display: block;
+  margin-top: 4px;
+}
+.known label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+.known label input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--blue);
+  flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  main section.oneHome {
+    height: calc(100dvh - 62px);
+  }
+  .composerDock {
+    padding-bottom: 10px;
+  }
+  .composerDock .goalBox {
+    padding: 10px;
+  }
+  .composerDock .goalBox .goalActions button {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .oneHome .stream {
+    padding: 10px 0;
+  }
+  .greeting {
+    padding-top: 12vh;
+  }
+  .oneHome .myWords {
+    max-width: 92%;
+  }
+  .oneHome .voice {
+    flex-wrap: wrap;
+  }
+  header .working {
+    font-size: 12px;
+  }
+}
+.talkHistory,
+.known {
+  overflow-y: auto;
+  flex: 1;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 0 6px;
+}
+.myWords,
+.reply {
+  white-space: pre-wrap;
+  font-size: 15px;
+  line-height: 1.8;
+}
+.myWords {
+  margin-left: auto;
+  width: fit-content;
+  max-width: 86%;
+  border-radius: 18px 18px 5px 18px;
+  background: var(--pale);
+  padding: 10px 16px;
+  color: #36316b;
+}
+.basis {margin:6px 0;color:var(--muted);line-height:1.75;font-size:13px;overflow-wrap:anywhere}
+.basis summary {cursor:pointer;width:fit-content;color:var(--blue)}
+.oneHome .proactive p {font-weight:400;font-size:14px;margin:6px 0;color:var(--muted)}
+
+.heldWork .list{margin:16px 0}.heldWork p{line-height:1.8;color:var(--muted)}
+
+.autoFind {display:grid; gap:6px; margin:12px 0 18px}
+.autoFind button {color:var(--accent,#5148de); white-space:normal;height:auto;min-height:40px; background:#f2f1ff}
+.autoFind small {line-height:1.6}
+
+.projectActivity, .projectSuggestion {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.65;
+  margin: 12px 0;
+}
+.projectSuggestion summary, .projectActivity summary { cursor:pointer; }
+.projectSuggestion strong {color:var(--text)}
+.projectActivity details > div, .projectSuggestion p {margin:8px 0}
+.projectSuggestion > div {display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.projectSuggestion code, .projectActivity code {font-size:12px;white-space:normal}
+.projectRepair {margin:18px 0;line-height:1.6;overflow-wrap:anywhere}
+.projectRepair strong {color:var(--blue);font-size:14px}
+.projectRepair ul {margin:6px 0;padding-left:20px;font-size:15px}

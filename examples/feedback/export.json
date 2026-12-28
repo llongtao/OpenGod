@@ -1,0 +1,72 @@
+{
+  "title": "修复重复导出",
+  "goal": "连续点击导出时，同一个请求可能被写入多次。以请求 id 去重，保留第一次出现的完整记录和原始顺序。不要修改输入。",
+  "source": "function exportRows(rows) {\n  return rows.slice()\n}",
+  "cases": [
+    {
+      "label": "连续点击同一条",
+      "input": [
+        {
+          "id": 1,
+          "v": "a"
+        },
+        {
+          "id": 1,
+          "v": "b"
+        }
+      ],
+      "expected": [
+        {
+          "id": 1,
+          "v": "a"
+        }
+      ]
+    },
+    {
+      "label": "非相邻重复与原始顺序",
+      "input": [
+        {
+          "id": "b"
+        },
+        {
+          "id": "a"
+        },
+        {
+          "id": "b"
+        }
+      ],
+      "expected": [
+        {
+          "id": "b"
+        },
+        {
+          "id": "a"
+        }
+      ]
+    },
+    {
+      "label": "区分数字和字符串",
+      "input": [
+        {
+          "id": 0
+        },
+        {
+          "id": "0"
+        }
+      ],
+      "expected": [
+        {
+          "id": 0
+        },
+        {
+          "id": "0"
+        }
+      ]
+    },
+    {
+      "label": "空数据",
+      "input": [],
+      "expected": []
+    }
+  ]
+}
