@@ -95,3 +95,60 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+  release:
+    name: Publish desktop ZIPs
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [verify, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: OpenGod-*-preview
+          merge-multiple: true
+          path: packages
+      - name: Verify both versions and generate checksums
+        working-directory: packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+            echo "::error::Expected a release tag like v0.7.0"
+            exit 1
+          }
+          version="${GITHUB_REF_NAME#v}"
+          mac="OpenGod-$version-lite-preview-mac-arm64.zip"
+          win="OpenGod-$version-lite-win-x64.zip"
+          for archive in "$mac" "$win"; do
+            test -s "$archive"
+            unzip -tq "$archive"
+          done
+          unzip -p "$mac" 'OpenGod Preview.app/Contents/Resources/app/package.json' | jq -e --arg v "$version" '.name == "opengod" and .version == $v'
+          unzip -p "$win" 'OpenGod/package.json' | jq -e --arg v "$version" '.name == "opengod" and .version == $v'
+          sha256sum "$mac" "$win" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          echo "MAC_ZIP=$mac" >> "$GITHUB_ENV"
+          echo "WIN_ZIP=$win" >> "$GITHUB_ENV"
+      - name: Publish a new release without replacing existing assets
+        working-directory: packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          cat > notes.md <<'NOTES'
+          下载下方与系统对应的 ZIP，完整解压后运行。
+
+          - **macOS 13+ · Apple Silicon** — 打开 `OpenGod Preview.app`。预览包使用临时签名，未经 Apple 公证。请保留已有开发者签名的正式版。
+          - **Windows x64** — 运行 `OpenGod/OpenGod.cmd`，保持终端开启。此包通过交叉构建和压缩包检查，未在 Windows 真机验证。
+
+          两个 Lite 包均内置 Node.js。代码任务需要本机已登录的 Codex CLI，项目隔离执行目前仅支持 macOS。下载后可用 `SHA256SUMS.txt` 核对文件完整性。
+          NOTES
+          gh release create "$tag" "$MAC_ZIP" "$WIN_ZIP" SHA256SUMS.txt \
+            --verify-tag --title "OpenGod $tag" --notes-file notes.md

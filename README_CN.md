@@ -8,6 +8,8 @@ OpenGod 把你已经在用的 Agent 接到一个本地工作台里。你可以�
 
 ## 快速开始
 
+[下载最新版](https://github.com/llongtao/OpenGod/releases/latest) · macOS 13+ Apple Silicon 和 Windows x64。完整解压 ZIP，Mac 打开 `OpenGod Preview.app`，Windows 运行 `OpenGod/OpenGod.cmd`。预览包内置 Node.js。以下步骤适用于从源码启动。
+
 准备 Node.js 24.14.0 和 npm。代码任务还需要在本机安装并登录 Codex CLI。
 
 ```sh
@@ -30,7 +32,7 @@ npm start
 
 `npm run check` 检查类型，`npm test` 运行测试，`npm run build` 构建界面。装有 Chrome 的 Mac 可以运行 `npm run test:browser` 验证浏览器操作。
 
-[流水线](https://github.com/llongtao/OpenGod/actions/workflows/ci.yml) 会检查合并请求。推送到 main、推送 v 开头的标签或手动运行后，可在成功任务的 Artifacts 区下载桌面预览包，保留 7 天。macOS ARM64 预览包使用临时签名，Windows x64 包由 Linux 交叉构建，流水线不覆盖 Windows 真机运行。
+[流水线](https://github.com/llongtao/OpenGod/actions/workflows/ci.yml) 会检查合并请求。推送到 main 或手动运行仅生成保留 7 天的构建产物。推送与 `package.json` 版本一致的 `vX.Y.Z` 标签后，测试和两个平台的构建全部通过才会自动创建 [GitHub Release](https://github.com/llongtao/OpenGod/releases)，附带两个 ZIP 和 `SHA256SUMS.txt`。已有 Release 不会被覆盖。macOS ARM64 预览包使用临时签名。Windows x64 包由 Linux 交叉构建，流水线不覆盖 Windows 真机运行。
 
 [本地使用](docs/local.md) · [Agent 分工和额度](docs/agents.md) · [对话与记忆](docs/dialogue.md) · [设计方案](docs/design.md) · [签名与升级](docs/mac-upgrades.md)
 

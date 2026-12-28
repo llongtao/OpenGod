@@ -8,6 +8,8 @@ For example, let OpenGod investigate a project you've been working on. It can us
 
 ## Start locally
 
+[Download the latest release](https://github.com/llongtao/OpenGod/releases/latest) for macOS 13+ on Apple Silicon or Windows x64. Extract the ZIP and open `OpenGod Preview.app` or run `OpenGod/OpenGod.cmd`. Both previews include Node.js. To run from source, follow the steps below.
+
 Use Node.js 24.14.0, npm and a signed-in Codex CLI for coding tasks. The interface and detailed guides are currently in Chinese.
 
 ```sh
@@ -30,7 +32,7 @@ Open [the local workspace](http://127.0.0.1:5279/). Keep the server running whil
 
 Use `npm run check` for TypeScript, `npm test` for tests, and `npm run test:browser` for browser coverage on macOS with Chrome installed. Run `npm run build` to build the web interface.
 
-[GitHub Actions](https://github.com/llongtao/OpenGod/actions/workflows/ci.yml) checks pull requests and builds desktop ZIPs. For main, version tags and manual runs, open a successful run to download the macOS ARM64 and Windows x64 artifacts. These are preview builds, retained for seven days. The macOS preview uses an ad hoc signature. Windows packages are cross-built, with no Windows desktop test in CI.
+[GitHub Actions](https://github.com/llongtao/OpenGod/actions/workflows/ci.yml) checks pull requests. Main pushes and manual runs produce artifacts retained for seven days. Push a `vX.Y.Z` tag matching the version in `package.json` to publish a [GitHub Release](https://github.com/llongtao/OpenGod/releases) after tests and both builds pass. The release contains both ZIPs and `SHA256SUMS.txt`. Existing releases are never overwritten. The macOS preview uses an ad hoc signature. The Windows build is cross-compiled and does not undergo a Windows desktop test in CI.
 
 See the [local guide](docs/local.md), [agent settings](docs/agents.md), [design notes](docs/design.md) and [macOS signing guide](docs/mac-upgrades.md).
 
