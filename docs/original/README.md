@@ -151,7 +151,9 @@ A: If it is truly important, it will still be important in six months. Wait. In 
 
 ---
 
-## License
+## Original joke license
+
+This section is part of the archived satire. See [the current OpenGod license](../../LICENSE) for the software terms.
 
 **WTFPL + THE COVENANT OF WON'T**
 

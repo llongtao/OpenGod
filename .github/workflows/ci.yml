@@ -51,6 +51,8 @@ jobs:
         run: |
           codesign --verify --strict --deep build/mac-*/"OpenGod Preview.app"
           unzip -tq build/mac-*/*.zip
+          unzip -p build/mac-*/*.zip 'OpenGod Preview.app/Contents/Resources/Notices/OpenGod-LICENSE' | cmp - LICENSE
+          unzip -p build/mac-*/*.zip 'OpenGod Preview.app/Contents/Resources/app/LICENSE' | cmp - LICENSE
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'pull_request'
         with:
@@ -80,6 +82,8 @@ jobs:
       - name: Check archive and entry points
         run: |
           unzip -tq build/windows-*/*.zip
+          unzip -p build/windows-*/*.zip 'OpenGod/Notices/OpenGod-LICENSE' | cmp - LICENSE
+          unzip -p build/windows-*/*.zip 'OpenGod/LICENSE' | cmp - LICENSE
           test -s build/windows-*/OpenGod/OpenGod.cmd
           test -s build/windows-*/OpenGod/node.exe
           test -s build/windows-*/OpenGod/scripts/windows/WechatBackground.exe

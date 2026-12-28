@@ -34,4 +34,8 @@ npm start
 
 [本地使用](docs/local.md) · [Agent 分工和额度](docs/agents.md) · [对话与记忆](docs/dialogue.md) · [设计方案](docs/design.md) · [签名与升级](docs/mac-upgrades.md)
 
-项目沿用原仓库的 [WTFPL v2 许可证](LICENSE)。第三方组件各自遵循原许可证，见[微信集成声明](docs/wechat-mcp-LICENSE.txt)和 [Android 声明](android/NOTICE.txt)。
+## 许可证
+
+OpenGod 以 [MIT + NO CLAUDE 许可证（MITNC-1.0）](LICENSE) 公开源码。这份[自定义许可证](https://github.com/the-shop/mitnc/blob/main/versions/MITNC-1.0/LICENSE)在 MIT 式授权中加入了排除条款。第 2 条排除 Anthropic、其关联方及为其利益运行的 Claude、Claude Code 等系统。根据第 2(c) 条，独立用户为自身且与 Anthropic 无关的目的使用本项目时，可以自行选择工具。
+
+再分发时须保留版权、许可声明和排除条款。第三方组件各自遵循原许可证，见[微信集成声明](docs/wechat-mcp-LICENSE.txt)和 [Android 声明](android/NOTICE.txt)。

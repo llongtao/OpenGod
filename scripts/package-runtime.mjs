@@ -6,6 +6,7 @@ export function packRuntime(root, notices) {
   for (const name of readdirSync('server')) if (/^[a-z-]+\.ts$/.test(name)) copy('server/' + name)
   for (const file of [
     'package.json',
+    'LICENSE',
     'dist/index.html',
     'dist/app.js',
     'dist/app.css',

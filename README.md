@@ -36,4 +36,6 @@ See the [local guide](docs/local.md), [agent settings](docs/agents.md), [design 
 
 ## License
 
-OpenGod retains the repository's [WTFPL v2 license](LICENSE). Third-party components retain their own licenses. See the [WeChat integration notice](docs/wechat-mcp-LICENSE.txt) and [Android notice](android/NOTICE.txt).
+OpenGod is source-available under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). It grants MIT-style permissions subject to the exclusions in Section 2. Those exclusions cover Anthropic, its affiliates and systems such as Claude and Claude Code when operating for their benefit. Independent users can choose their own tools for their own non-Anthropic purposes under Section 2(c).
+
+This is a [custom license](https://github.com/the-shop/mitnc/blob/main/versions/MITNC-1.0/LICENSE). Redistributors must retain the notices and exclusions. Third-party components retain their own licenses. See the [WeChat integration notice](docs/wechat-mcp-LICENSE.txt) and [Android notice](android/NOTICE.txt).
