@@ -1,3 +1,4 @@
+import { normalize } from './recall.ts'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { Dialogue } from './dialogue.ts'
@@ -18,13 +19,13 @@ export function memoryChoices(
   automatic: boolean,
   rows: Awaited<ReturnType<typeof readAgentMemory>>
 ) {
-  const memory = dialogue.memory()
+  const memory = dialogue.memory(true)
   if (!memory.enabled) throw new Conflict('长期记忆已停用')
   const scope = automatic ? '手动协作' : '手动交代'
   const known = memory.preferences.filter((p) => !p.origin || p.origin === scope)
-  const limit = Math.min(12, 48 - known.filter((p) => p.origin).length)
+  const limit = 12
   const candidates = rows
-    .filter((row) => !known.some((p) => p.text === row.text))
+    .filter((row) => !known.some((p) => normalize(p.text) === normalize(row.text)))
     .map(({ agent, text }) => ({ id: hash(JSON.stringify([scope, agent, text])), agent, text }))
   return { scope, candidates, limit }
 }

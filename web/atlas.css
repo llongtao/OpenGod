@@ -1,0 +1,291 @@
+aside .atlasLaunch {
+  background: none;
+  border: none;
+  color: inherit;
+  justify-content: flex-start;
+  width: 100%;
+  font-size: 14px;
+  padding: 11px 14px;
+}
+dialog.atlasDialog {
+  width: min(1260px, 96vw);
+  height: min(880px, 92dvh);
+  max-height: 94dvh;
+  background: #081720;
+  color: #e2eef0;
+  --ink: #e2eef0;
+  --border: #29414b;
+  color-scheme: dark;
+}
+.atlasDialog .sheet {
+  height: 100%;
+  padding: 0;
+}
+.atlasDialog .sheet > .top {
+  display: none;
+}
+.atlas {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+}
+.atlas :is(button, input, select, textarea) {
+  border: 1px solid #a4d1d522;
+  color: #c5dadf;
+  background: #b0e6ff06;
+  font-size: 13px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  min-width: 0;
+}
+.atlas button:hover,
+.atlas button[aria-pressed='true'] {
+  background: #f9cd8920;
+  color: #ffda9c;
+  border-color: #fed49047;
+}
+.atlas option {
+  background: #102932;
+}
+.atlas button svg,
+.atlas label svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.atlasBar,
+.atlasStrip,
+.atlasTabs,
+.atlasActions,
+.atlasRow,
+.skyOps,
+.atlasStrip label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.atlasBar,
+.atlasStrip {
+  padding: 15px 22px;
+  border-bottom: 1px solid #b2edf015;
+}
+.atlasBar strong {
+  color: #f8daa5;
+  font: 600 22px Georgia;
+}
+.atlasBar > span {
+  color: #adc1c4;
+  letter-spacing: 0.15em;
+  margin-left: 6px;
+}
+.atlasTabs {
+  margin: 0 auto;
+}
+.atlasTabs button {
+  border-color: transparent;
+  background: none;
+}
+.atlasStrip {
+  padding-block: 9px;
+}
+.atlasStrip label {
+  flex: 1;
+  margin: 0;
+  color: #8cabad;
+}
+.atlasStrip input {
+  background: none;
+  border: none;
+  width: 100%;
+  color: white;
+}
+.atlas small,
+.atlasLegend {
+  color: #94b1b9;
+  font-size: 12px;
+}
+.atlasStrip small {
+  margin-left: 8px;
+}
+.atlasGrid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(34%, 350px);
+  grid-template-rows: 100%;
+}
+.cosmos {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background:
+    radial-gradient(ellipse at 44% 52%, #1c444b70, transparent 58%),
+    radial-gradient(ellipse at 65% 30%, #20355355, transparent 50%), #05121c;
+}
+.sky {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+.sky > svg {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+.sky > svg:active {
+  cursor: grabbing;
+}
+.sky g[role='button'] {
+  cursor: pointer;
+}
+.sky text {
+  font: 15px system-ui;
+  paint-order: stroke;
+  stroke: #0c202b;
+  stroke-width: 4px;
+}
+.skyOps,
+.skyEmpty {
+  justify-content: center;
+}
+.skyEmpty {
+  margin: auto;
+  text-align: center;
+  padding: 22px;
+}
+.atlasLegend {
+  padding: 12px;
+  text-align: center;
+}
+.atlasDetail,
+.atlasList {
+  overflow: auto;
+  padding: 22px;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+}
+.atlasDetail {
+  background: #10232d99;
+  border-left: 1px solid #b2edf015;
+}
+.atlasRow,
+.atlasRef {
+  justify-content: space-between;
+}
+.atlasDetail h2,
+.skyEmpty h2 {
+  font:
+    500 22px/1.6 'Songti SC',
+    serif;
+  color: #fce5bf;
+  margin: 16px 0 8px;
+}
+.atlasDetail h3 {
+  font-size: 14px;
+  color: #d2e9ea;
+  margin: 24px 0 8px;
+}
+.atlasDetail blockquote {
+  margin: 14px 0;
+  color: #a6bfc6;
+  border-left: 2px solid #5e8793;
+  padding-left: 12px;
+  line-height: 1.7;
+}
+.atlasActions,
+.atlasDetail select {
+  margin: 16px 0;
+}
+.atlasDetail select {
+  flex: 1;
+  width: 0;
+}
+.atlasDetail textarea {
+  width: 100%;
+  min-height: 90px;
+}
+.atlas button.atlasRef,
+.atlasList button {
+  width: 100%;
+  text-align: left;
+  padding: 12px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid #a4d1d51f;
+  line-height: 1.7;
+}
+.atlasRef small,
+.atlasDetail blockquote small {
+  display: block;
+  margin-top: 4px;
+}
+.atlasList button {
+  display: grid;
+  justify-content: start;
+  font-size: 15px;
+}
+.river button {
+  border-left: 1px solid #8ad8db45;
+  border-radius: 0;
+  position: relative;
+  padding-left: 24px;
+}
+.river button:before {
+  position: absolute;
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 100%;
+  background: #ffdd99;
+  box-shadow: 0 0 12px #ffc678;
+  top: 20px;
+  left: -4px;
+}
+@media (max-width: 760px) {
+  .atlasBar,
+  .atlasStrip {
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    gap: 5px;
+  }
+  .atlasBar strong {
+    font-size: 18px;
+  }
+  .atlasBar > span {
+    margin-right: auto;
+    font-size: 12px;
+  }
+  .atlasTabs {
+    order: 1;
+    width: 100%;
+    justify-content: center;
+  }
+  .atlasStrip label {
+    flex-basis: 100%;
+  }
+  .atlas button {
+    padding: 7px;
+  }
+  .atlasGrid {
+    display: block;
+    overflow: auto;
+  }
+  .cosmos {
+    height: 340px;
+  }
+  .atlasDetail {
+    padding: 16px;
+  }
+  .atlasLegend {
+    font-size: 10px;
+  }
+  .sky text {
+    font-size: 21px;
+  }
+}

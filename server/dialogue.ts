@@ -1,3 +1,4 @@
+import { initializeAtlas, manualLinks, rankMemory, relations, normalize } from './recall.ts'
 import { ProjectKnowledge } from './project-history.ts'
 import { z } from 'zod'
 import type { DatabaseSync } from 'node:sqlite'
@@ -11,6 +12,8 @@ export type Thread = {
   id: string
   mode: 'talk' | 'task'
   observation?: string[]
+  investigation?: boolean
+  inspection?: {root:string;identity:string;digest:string;branch:string}
   noLearning?: boolean
   noInitiative?: boolean
   proactive?: boolean
@@ -29,6 +32,8 @@ export type Preference = {
   changes?: number
   origin?: string
   importedFrom?: string
+  muted?: number
+  version?: number
 }
 export type Context = {
   understand?: Understanding
@@ -40,7 +45,7 @@ const message = z
   .strictObject({
     request: z.uuid(),
     thread: z.uuid().optional(),
-    mode: z.enum(['talk', 'task', 'auto']),
+    mode: z.enum(['talk', 'task', 'auto', 'inspect']),
     spec: specSchema,
     collaborate: z.boolean().default(false)
   })
@@ -53,6 +58,8 @@ const message = z
 const memoryChange = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('save'), id: z.uuid(), text: z.string().trim().min(1).max(160) }),
   z.strictObject({ action: z.literal('forget'), id: z.uuid() }),
+  z.strictObject({action:z.literal('mute'),id:z.uuid(),on:z.boolean()}),
+  z.strictObject({action:z.literal('link'),id:z.uuid(),other:z.uuid(),on:z.boolean()}),
   z.strictObject({ action: z.literal('use'), on: z.boolean() }),
   z.strictObject({ action: z.literal('initiative'), on: z.boolean() })
 ])
@@ -70,17 +77,18 @@ export class Dialogue {
     CREATE TABLE IF NOT EXISTS learned(id TEXT PRIMARY KEY,origin TEXT,topic TEXT,text TEXT,source TEXT,updated INTEGER,changes INTEGER, UNIQUE(origin,topic));
     CREATE TABLE IF NOT EXISTS omitted_turns(item TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS import_usage(item TEXT, fact TEXT, revision INTEGER, PRIMARY KEY(item,fact));`)
+    initializeAtlas(db)
   }
   enabled(key: string) {
     return !this.db.prepare('SELECT 1 FROM settings WHERE key=?').get(key)
   }
-  memory() {
+  memory(all=false) {
     const pinned = this.db
-      .prepare('SELECT id,text FROM conversation_preferences ORDER BY rowid DESC')
+      .prepare('SELECT p.id,p.text,m.at AS updated,m.muted,m.version FROM conversation_preferences p JOIN memory_meta m USING(id) ORDER BY p.rowid DESC')
       .all() as Preference[]
     const learned = this.db
       .prepare(
-        'SELECT learned.*,memory_evidence.quote FROM learned LEFT JOIN memory_evidence USING(id) ORDER BY updated DESC'
+        'SELECT learned.*,memory_evidence.quote,m.muted,m.version FROM learned JOIN memory_meta m USING(id) LEFT JOIN memory_evidence USING(id) ORDER BY updated DESC'
       )
       .all() as Preference[]
     for (const p of learned) {
@@ -89,7 +97,7 @@ export class Dialogue {
     return {
       enabled: this.enabled('ignorePreferences'),
       initiative: this.enabled('ignoreInitiative'),
-      preferences: [...pinned, ...learned]
+      preferences: [...pinned, ...learned].filter(p=>all||!p.muted)
     }
   }
   private omit(source?: string) {
@@ -107,15 +115,27 @@ export class Dialogue {
         .run(name)
       return
     }
-    const { preferences } = this.memory()
+    const { preferences } = this.memory(true)
     const old = preferences.find((p) => p.id === change.id)
+    if(change.action==='mute'){
+      if(!old)return '记忆已变化'
+      this.db.prepare('UPDATE memory_meta SET muted=? WHERE id=?').run(Number(change.on),old.id)
+      if(change.on)this.omit(old.source)
+      return
+    }
+    if(change.action==='link'){
+      const other=preferences.find(p=>p.id===change.other)
+      if(!old||!other||old.id===other.id||old.origin!==other.origin)return '只能关联相同范围内的不同记忆'
+      this.db.prepare(change.on?'INSERT OR IGNORE INTO memory_edges VALUES(?,?)':'DELETE FROM memory_edges WHERE a=? AND b=?').run(...[old.id,other.id].sort())
+      return
+    }
     if (change.action === 'forget') {
       this.omit(old?.source)
       this.db.prepare('DELETE FROM memory_evidence WHERE id=?').run(change.id)
       this.db.prepare('DELETE FROM learned WHERE id=?').run(change.id)
       this.db.prepare('DELETE FROM conversation_preferences WHERE id=?').run(change.id)
     } else {
-      if (preferences.some((p) => p.text === change.text && p.id !== change.id)) return '已记住相同内容'
+      if (preferences.some((p) => normalize(p.text) === normalize(change.text) && p.id !== change.id)) return '已记住相同内容'
       if (old?.topic) {
         this.omit(old.source)
         this.db.prepare('DELETE FROM memory_evidence WHERE id=?').run(change.id)
@@ -124,8 +144,6 @@ export class Dialogue {
           .run(change.text, Date.now(), change.id)
         return
       }
-      if (preferences.filter((p) => !p.topic).length >= 12 && !old)
-        return '最多保留 12 条手动记忆，请先移除旧记忆'
       this.db
         .prepare(
           'INSERT INTO conversation_preferences VALUES(?,?) ON CONFLICT(id) DO UPDATE SET text=excluded.text'
@@ -135,7 +153,7 @@ export class Dialogue {
   }
   // Quick status answers stay local even when every agent is busy.
   status(i: Item) {
-    if (i.thread?.mode !== 'talk') return
+    if (i.thread?.mode !== 'talk' || i.thread.investigation) return
     const text = i.spec.goal.replace(/[？?。！!\s]/g, '')
     if (
       !/^(?:现在|目前)?(?:你)?(?:在忙什么|在做什么|进度如何|进展如何|进度怎么样|进展怎么样|有几件事在做|后台在做什么)$/.test(
@@ -164,8 +182,10 @@ export class Dialogue {
       ' 件需要处理。'
     )
   }
-  submit(engine: Engine, input: unknown, automatic: boolean) {
+  submit(engine: Engine, input: unknown, automatic: boolean, inspection?: Thread['inspection']) {
     const { request, thread, mode, spec, collaborate } = message.parse(input)
+    if(inspection && mode!=='inspect')return
+    if (mode === 'inspect' && (collaborate || thread)) return
     let origin = collaborate && automatic ? '手动协作' : '手动交代'
     // Old tabs may still name an earlier turn. Never use this to widen who sees its history.
     if (thread) {
@@ -178,10 +198,11 @@ export class Dialogue {
       origin = prior.origin
     }
     const key = 'talk:' + request
-    const kind = mode === 'auto' ? (background(spec.goal) ? 'task' : 'talk') : mode
+    const kind = mode === 'inspect' ? 'talk' : mode === 'auto' ? (background(spec.goal) ? 'task' : 'talk') : mode
     const item = engine.create(spec, key, origin, undefined, undefined, undefined, {
       id: timeline,
-      mode: kind
+      mode: kind,
+      ...(mode === 'inspect' ? { investigation: true, noInitiative: true, inspection } : {})
     })
     return item
   }
@@ -200,11 +221,24 @@ export class Dialogue {
     const memory = this.memory()
     return !memory.enabled || !memory.initiative
   }
+  private recordRecall(item: string, ranked: { p: Preference; reason: string }[]) {
+    if (!ranked.length) return
+    const at = Date.now()
+    const log = this.db.prepare('INSERT OR IGNORE INTO recall_log VALUES(?,?,?,?,?)')
+    for (const {p,reason} of ranked) log.run(item, p.id, p.version ?? 0, at, reason)
+  }
   context(i: Item, dispatch = false): Context | undefined {
     if (!i.thread || i.project || i.spec.source) return
     const memory = this.memory()
-    if (i.thread.observation)
-      return { previous: [], preferences: [], understand: this.mind.inputs(i, dispatch) }
+    if (i.thread.investigation) return { previous: [], preferences: [] }
+    if (i.thread.observation) {
+      const notes = memory.enabled && !i.thread.noLearning
+        ? memory.preferences.filter(p => p.origin === i.origin && !p.importedFrom) : []
+      const ranked = rankMemory(i.thread.observation.join(' '), notes, relations(notes, manualLinks(this.db)))
+      const understand = this.mind.inputs(i, dispatch, ranked.map(r => r.p))
+      if (dispatch && understand) this.recordRecall(i.id, ranked)
+      return { previous: [], preferences: [], understand }
+    }
     // A reply can paraphrase a borrowed fact. Do not replay it after revocation
     // or in unsolicited drafts, even via the eight-turn conversation window.
     const allowImports =
@@ -215,15 +249,18 @@ export class Dialogue {
      AND json_extract(data,'$.thread.observation') IS NULL
      AND json_extract(data,'$.origin')=? AND rowid<(SELECT rowid FROM items WHERE id=?)
      AND NOT EXISTS(SELECT 1 FROM omitted_turns WHERE item=items.id)
+     AND NOT EXISTS(SELECT 1 FROM recall_log l LEFT JOIN memory_meta m USING(id)
+                    WHERE l.item=items.id AND (?=0 OR m.id IS NULL OR m.muted=1 OR l.version!=m.version))
      AND NOT EXISTS(SELECT 1 FROM import_usage u LEFT JOIN learned f ON u.fact=f.id
                     WHERE u.item=items.id AND (?=0 OR f.id IS NULL OR f.changes!=u.revision))
      ORDER BY rowid DESC LIMIT 8`
       )
-      .all(i.origin, i.id, Number(allowImports))
+      .all(i.origin, i.id, Number(allowImports),Number(allowImports))
     const previous: Context['previous'] = []
     let budget = 10000
     for (const row of rows) {
       const old: Item = JSON.parse(String(row.data))
+      if (old.thread?.investigation) continue
       if (old.project || old.spec.source || old.status === 'stopped' || isPrivate(old.spec.goal))
         continue
       const entry = {
@@ -242,30 +279,18 @@ export class Dialogue {
       if (budget < 0) break
       previous.unshift(entry)
     }
-    const understand = this.mind.inputs(i, dispatch)
-    if (dispatch && allowImports) {
-      const imports = memory.preferences.filter((p) => p.importedFrom && p.origin === i.origin)
-      if (imports.length) {
-        this.db
-          .prepare(
-            `INSERT OR REPLACE INTO import_usage
-          SELECT ?, id, changes FROM learned WHERE origin=? AND topic LIKE 'import:%'`
-          )
-          .run(i.id, i.origin)
-      }
-    }
-    const basis = i.thread.basis
-    const preferences =
-      memory.enabled && !i.thread.noLearning
-        ? memory.preferences
-            .filter((p) =>
-              basis
-                ? basis.facts.some((b) => b.id === p.id)
-                : !p.origin ||
-                  (!understand && p.origin === i.origin && (!p.importedFrom || allowImports))
-            )
-            .map((p) => p.text)
-        : []
+    const basis=i.thread.basis
+    const eligible=memory.enabled&&!i.thread.noLearning ? memory.preferences.filter(p=>
+      basis ? basis.facts.some(b=>b.id===p.id) && p.origin===i.origin :
+        !p.origin || (p.origin===i.origin && (!p.importedFrom||allowImports))
+    ) : []
+    const links=manualLinks(this.db)
+    const ranked=basis ? eligible.map(p=>({p,reason:'主动准备依据'})) :
+      rankMemory(i.spec.goal,eligible,relations(eligible,links))
+    const chosen=ranked.map(r=>r.p)
+    const understand=this.mind.inputs(i,dispatch,chosen)
+    if(dispatch) this.recordRecall(i.id, ranked)
+    const preferences=chosen.filter(p=>!understand||!p.origin).map(p=>p.text)
     return {
       previous: basis && !i.thread.reflection ? [] : previous,
       preferences,

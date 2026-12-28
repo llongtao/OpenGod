@@ -844,6 +844,10 @@ export class Engine {
     const copy = structuredClone(i)
     if(copy.project && this.dialogue.enabled('ignorePreferences'))
       copy.projectPreferences=this.dialogue.knowledge.get(copy.project.identity,copy.project.branch)
+    if(copy.thread?.inspection && !copy.thread.noLearning && this.dialogue.enabled('ignorePreferences')){
+      const {identity,branch}=copy.thread.inspection
+      copy.projectPreferences=this.dialogue.knowledge.get(identity,branch)
+    }
     if (copy.thread) copy.context = this.dialogue.context(copy,true)
     runner
       .run(copy, ctrl.signal, (pid: number, provider?: string) => {

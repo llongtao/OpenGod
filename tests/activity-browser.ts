@@ -17,7 +17,8 @@ writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { test: 'nod
 writeFileSync(join(root, 'probe.test.js'), "require('node:assert').equal(1,1)")
 writeFileSync(
   join(history, 'rollout-demo.jsonl'),
-  JSON.stringify({ type: 'session_meta', payload: { cwd: root, id: 'one' } }) + '\n'
+  JSON.stringify({ type: 'session_meta', payload: { cwd: root, id: 'one' } }) + '\n' +
+    JSON.stringify({type:'event_msg',payload:{type:'user_message',message:'小镇项目上次出现过连接超时'}})+'\n'
 )
 const sock = createServer().listen(0, '127.0.0.1')
 await once(sock, 'listening')
@@ -60,6 +61,22 @@ try {
   await p.locator('dialog .autoFind button').waitFor()
   assert.equal(await p.locator('[name=root]').inputValue(), root)
   await p.getByRole('button', { name: '关闭', exact: true }).click()
+  await p.getByLabel('交代目标').fill('看看 demo 为什么连不上')
+  await p.getByRole('button',{name:'只读排查'}).click()
+  await p.getByLabel(/允许 Codex 在该项目/).check()
+  await p.getByText('查看近期 Codex 发言').click()
+  await p.getByLabel('小镇项目上次出现过连接超时').check()
+  await p.getByLabel('选择日志').setInputFiles({name:'sample.log',mimeType:'text/plain',
+    buffer:Buffer.from('demo.invalid connect timeout secret=hidden\n'.repeat(20))})
+  await p.locator('dialog pre').getByText(/建连超时 20 行/).waitFor()
+  const sent=p.waitForRequest(r=>r.url().endsWith('/api/dialogue'))
+  await p.getByRole('button',{name:'交给 Codex 分析',exact:true}).click()
+  const payload=(await sent).postDataJSON()
+  assert.equal(payload.mode,'inspect')
+  assert.match(payload.inspectProject,/^[a-f0-9]{64}$/)
+  assert.match(payload.spec.goal,/小镇项目/)
+  assert.doesNotMatch(JSON.stringify(payload),/secret|hidden|demo\.invalid/)
+  await p.locator('.turn .reply').filter({hasText:'模拟回复'}).waitFor()
   await suggestion.locator('summary').click()
   const response = p.waitForResponse((r) => r.url().endsWith('/api/projects/allow'))
   await suggestion.getByText('允许本次修复').click()

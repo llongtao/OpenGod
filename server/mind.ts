@@ -1,3 +1,4 @@
+import { normalize } from './recall.ts'
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import { reflectionSchema, type Item } from './domain.ts'
@@ -89,16 +90,16 @@ export class Mind {
     mark()
     return item
   }
-  inputs(i: Item, remember = false): Understanding | undefined {
+  inputs(i: Item, remember = false, selected?:Preference[]): Understanding | undefined {
     if (!i.thread?.observation && (i.thread?.mode !== 'talk' || isPrivate(i.spec.goal))) return
     const memory = this.dialogue.memory()
     if (!memory.enabled || i.thread.noLearning) return
     const facts: Record<string, string> = {},
       imported: Record<string, string> = {},
       refs: Record<string, Binding> = {}
-    for (const [n, p] of memory.preferences
+    for (const [n, p] of (selected??memory.preferences)
       .filter((p) => p.origin === i.origin && (!p.importedFrom || i.thread?.mode === 'talk'))
-      .slice(0, 48)
+      .slice(0, 12)
       .entries()) {
       const k = 'm' + (n + 1)
       facts[k] = p.text
@@ -162,16 +163,15 @@ export class Mind {
     const db = this.db
     const mem = this.dialogue.memory()
     const existing = mem.preferences.filter((p) => p.origin === i.origin)
-    const known = new Set(existing.map((p) => p.text))
+    const known = new Set(this.dialogue.memory(true).preferences.filter(p=>!p.origin||p.origin===i.origin).map(p=>normalize(p.text)))
     const at = Date.now()
-    let size = existing.length
     for (const [n, c] of changes.entries()) {
       if (!grounded(i.spec.goal, c.quote) || isPrivate(c.quote)) continue
       const target = Object.hasOwn(snapshot.refs, c.target) ? snapshot.refs[c.target] : undefined
       const old = target && existing.find((p) => p.id === target.id && p.changes === target.revision)
-      if (c.action === 'add' ? c.target !== '' || size >= 48 : !old || used.has(old.id)) continue
+      if (c.action === 'add' ? c.target !== '' : !old || used.has(old.id)) continue
       const text = c.text.trim()
-      if (c.action !== 'forget' && (!safe(text, 160) || known.has(text))) continue
+      if (c.action !== 'forget' && (!safe(text, 160) || known.has(normalize(text)))) continue
       const id = old?.id ?? randomUUID()
       used.add(id)
       if (old?.source) db.prepare('INSERT OR IGNORE INTO omitted_turns VALUES(?)').run(old.source)
@@ -180,7 +180,6 @@ export class Mind {
         db.prepare('DELETE FROM memory_evidence WHERE id=?').run(id)
         db.prepare('INSERT OR IGNORE INTO omitted_turns VALUES(?)').run(i.id)
         refs.delete(c.target)
-        size--
         continue
       }
       const revision = old ? (old.changes ?? 0) + 1 : 0
@@ -203,10 +202,9 @@ export class Mind {
           at,
           revision
         )
-        size++
       }
       db.prepare('INSERT OR REPLACE INTO memory_evidence VALUES(?,?)').run(id, c.quote.trim())
-      known.add(text)
+      known.add(normalize(text))
       if (old) refs.set(c.target, { id, revision })
       refs.set('n' + (n + 1), { id, revision })
     }

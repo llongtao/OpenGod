@@ -1,3 +1,4 @@
+import {cloneAsync,inspectVersion,removeTree,snapshotDigest} from './project-io.ts'
 import type { Team } from './team.ts'
 import { usageOf, type Meter } from './meter.ts'
 import { createInterface } from 'node:readline'
@@ -139,17 +140,26 @@ export class Codex implements Agent {
   }
   async run(i: Item, signal: AbortSignal, started: (pid: number, provider?: string) => void) {
     const schema = z.toJSONSchema(i.project && i.stage === 'work' ? stepResponse : responseFor(i))
-    const run = (begin: (pid: number) => void) =>
-      this.invoke(
-        i.attempt!,
-        !!i.project,
-        i.stage === 'work',
-        schema,
-        i.project ? projectPrompt(i) : prompt(i),
-        effortFor(i),
-        signal,
-        begin
-      )
+    const run = async (begin: (pid: number) => void) => {
+      const source=i.thread?.inspection
+      const runModel=()=>this.invoke(i.attempt!,!!i.project||!!source,!source&&i.stage==='work',schema,
+        i.project?projectPrompt(i):prompt(i),effortFor(i),signal,begin)
+      if(!source)return runModel()
+      if(i.origin!=='手动交代'||!i.thread?.investigation||i.project)throw Error('无效的检查范围')
+      const work=join(this.root,i.attempt!,'work')
+      try{
+        const version=await inspectVersion(source.root,join(this.root,'..'))
+        if(version.identity!==source.identity||version.digest!==source.digest||version.branch!==source.branch)
+          throw Error('项目已变化，请重新选择')
+        signal.throwIfAborted()
+        await cloneAsync(source.root,work)
+        if((await snapshotDigest(work)).digest!==source.digest)
+          throw Error('副本与授权版本不符')
+        signal.throwIfAborted()
+        if(this.team&&!this.team.enabled('codex'))throw Error('Codex 已关闭')
+        return await runModel()
+      }finally{await removeTree(work)}
+    }
     return this.team ? this.team.run(i, signal, started, run) : run(started)
   }
   async discover(id: string, schema: z.ZodType, instruction: string, signal: AbortSignal) {

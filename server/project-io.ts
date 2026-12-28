@@ -8,6 +8,7 @@ import { ProjectError, type Project, type ProjectInfo, type Selection } from './
 
 type Job =
   | { op: 'inspect'; source: string; store: string; digest?: boolean }
+  | { op: 'digest'; source:string }
   | { op: 'clone'; source: string; target: string }
   | { op: 'copy'; source: string; target: string }
   | { op: 'snapshot'; store: string; id: string; config: Selection }
@@ -19,6 +20,7 @@ function perform(job: Job) {
       const info = inspectProject(job.source, job.store)
       return job.digest ? { ...info, digest: projectDigest(info.root) } : info
     }
+    case 'digest':return {digest:projectDigest(job.source)}
     case 'clone':
       return clone(job.source, job.target)
     case 'snapshot':
@@ -39,8 +41,9 @@ if (!isMainThread && workerData?.module === import.meta.url) {
   }
 }
 
+export function snapshotDigest(source:string){return run({op:'digest',source}) as Promise<{digest:string}>}
 function run(job: Job) {
-  return new Promise<void | Project | ProjectInfo>((resolve, reject) => {
+  return new Promise<void | Project | ProjectInfo | {digest:string}>((resolve, reject) => {
     const worker = new Worker(new URL(import.meta.url), {
       workerData: { module: import.meta.url, job },
       execArgv: []

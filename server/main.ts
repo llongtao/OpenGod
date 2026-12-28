@@ -1,3 +1,5 @@
+import { atlas } from './recall.ts'
+import { readProjectHistory } from './project-history.ts'
 import { availableAgentMemory, readAgentMemory } from './agent-memory.ts'
 import { memoryChoices, saveChoices } from './memory-import.ts'
 import { ProjectIndex, recommend, discoverProjects } from './projects.ts'
@@ -19,7 +21,7 @@ import { Concerns } from './concerns.ts'
 import { Patrol } from './patrol.ts'
 import { PatrolHost } from './patrol-host.ts'
 import { selection, ProjectError } from './project-types.ts'
-import { inspectAsync } from './project-io.ts'
+import { inspectAsync,inspectVersion } from './project-io.ts'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createServer } from 'node:http'
@@ -199,10 +201,11 @@ const api = createServer(async (req, res) => {
     }
     if (req.method === 'GET' && path === '/api/state') {
       const records = engine.list()
+      const memory = engine.dialogue.memory(true)
       return json({
         items: records.filter(i=>i.thread?.mode!=='talk'),
         messages: records.filter(i=>i.thread?.mode==='talk'),
-        memory: {...engine.dialogue.memory(), agents:memoryEnabled() ? memoryAgents : [], projects:engine.dialogue.knowledge.list()},
+        memory: {...memory, agents:memoryEnabled() ? memoryAgents : [], projects:engine.dialogue.knowledge.list()},
         activity: projectActivity(records),
         release: '0.7.0',
         waitingForCodex: waitingForCodex(records),
@@ -391,6 +394,19 @@ const api = createServer(async (req, res) => {
         refreshProjects()
         return json({ok:true})
       }
+      case '/api/projects/history': {
+        const {id} = z.strictObject({id:z.string().regex(/^[0-9a-f]{64}$/)}).parse(input)
+        const current = () => {
+          const row = projects.rows.find(p => p.id === id && p.sources.includes('Codex'))
+          if (!row || !discoveryOn() || engine.paused || !team.enabled('codex'))
+            throw new Conflict('项目已不可用，请检查项目发现、记忆和 Codex 开关')
+          return row.root
+        }
+        const root = current()
+        const history = await readProjectHistory(root, AbortSignal.timeout(15000), join(agentHome,'.codex'))
+        if (current() !== root) throw new Conflict('项目已变化，请重新选择')
+        return json(history)
+      }
       case '/api/projects/allow': {
         const {id,repeat}=z.strictObject({id:z.string().length(64),repeat:z.boolean()}).parse(input)
         const current=()=>{
@@ -431,10 +447,25 @@ const api = createServer(async (req, res) => {
         return json({ ...info, standards: engine.projectStandards(info.identity) })
       }
       case '/api/dialogue': {
-        const item = engine.dialogue.submit(engine, input, team.automatic)
+        let inspection
+        if(input?.inspectProject!==undefined){
+          const id=z.string().regex(/^[a-f0-9]{64}$/).parse(input.inspectProject)
+          if(input.mode!=='inspect'||input.collaborate)throw new Conflict('源码检查仅限 Codex 只读排查')
+          const current=()=>discoveryOn()&&team.enabled('codex')&&projects.rows.find(r=>r.id===id)?.root
+          const root=current()
+          if(!root)throw new Conflict('未找到可检查的项目')
+          const {identity,digest,branch}=await inspectVersion(root,realpathSync(home))
+          if(identity!==id||current()!==root)throw new Conflict('项目已变化')
+          inspection={root,identity,digest,branch}
+          delete input.inspectProject
+        }
+        const item = engine.dialogue.submit(engine, input, team.automatic,inspection)
         if (!item) throw new Conflict('页面设置已更改，请刷新后继续')
         return json({ id:item.id })
       }
+      case '/api/memory/atlas':
+        z.strictObject({}).parse(input)
+        return json(atlas(engine.db,engine.dialogue.memory(true).preferences))
       case '/api/memory/preview':
       case '/api/memory/import': {
         const preview = path === '/api/memory/preview'

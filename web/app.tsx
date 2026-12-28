@@ -1,5 +1,7 @@
+import { Atlas } from './atlas.tsx'
 import { CompletedRepair, ProjectActivity, ProjectSuggestion, type Activity as ProjectOverview, inferProject } from './activity.tsx'
 import {Conversation, Memories, messageSpec, submitWithEnter, type Memory} from './dialogue.tsx'
+import { Investigate } from './investigate.tsx'
 import { Landscape } from './landscape.tsx'
 import { MemoryPreview, PreviewButton } from './memory-preview.tsx'
 import { TeamPanel } from './team.tsx'
@@ -20,6 +22,7 @@ import React, { useEffect, useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   BookOpen,
+  Orbit,
   Heart,
   Mail,
   Bell,
@@ -570,7 +573,7 @@ function App() {
       await load()
       if (path === 'create' || path === 'dialogue') {
         go('home')
-        if (!panel || panel === 'project' || panel === 'custom') setGoal(v=>v===goal?'':v)
+        if (!panel || panel === 'project' || panel === 'custom' || panel === 'inspect') setGoal(v=>v===goal?'':v)
         newRequest(v=>v===requestId?crypto.randomUUID():v)
         open(path==='create'?reply.id:'')
       }
@@ -710,6 +713,7 @@ function App() {
       />
       <div className="teamHint">{teamHint}</div>
       <div className="goalActions">
+        <button type="button" disabled={busy || offline} onClick={() => open('inspect')}>只读排查</button>
         <button type="button" onClick={() => open('project')}>
           <FolderOpen size={16} />
           本地项目
@@ -747,6 +751,7 @@ function App() {
           OpenGod
         </div>
         {nav.filter(([id]) => mainViews.includes(id)).map(renderNav)}
+        {data.memory&&<button className="atlasLaunch" onClick={()=>{show(false);open('atlas')}}><Orbit size={17}/>记忆星图</button>}
         <details className="moreTools">
           <summary>
             <Ellipsis size={18} /> 更多工具 <ChevronRight size={15} />
@@ -980,6 +985,7 @@ function App() {
       </main>
       {!panel && toast}
       <dialog
+        className={panel==='atlas'?'atlasDialog':undefined}
         ref={dialog}
         onCancel={() => open('')}
         onClick={(e) => {
@@ -991,7 +997,7 @@ function App() {
             <h3>
               {['create', 'project', 'draft', 'custom'].includes(panel)
                 ? '交代新事项'
-                : panel==='memory-preview'?'带上熟悉的记忆':panel==='memory'?'记忆':panel==='waiting'?'等待 Codex 的事项':current?.spec.title}
+                : panel==='inspect'?'只读排查':panel==='memory-preview'?'带上熟悉的记忆':panel==='memory'?'记忆':panel==='waiting'?'等待 Codex 的事项':current?.spec.title}
             </h3>
             <button aria-label="关闭" onClick={() => open('')}>
               <X size={19} />
@@ -1017,6 +1023,11 @@ function App() {
               <Rows items={held} open={open}/>
               <button onClick={()=>{open('');navigate('settings')}}>查看运行设置 <ArrowRight size={15}/></button></>:<p>已没有等待 Codex 的事项。</p>}
             </div>
+          ) : panel==='atlas'&&data.memory?(
+            <Atlas memory={data.memory} request={request} send={send} close={()=>open('')} manage={()=>open('memory')} busy={busy||offline} turns={turns}/>
+          ) : panel==='inspect'?(
+            <Investigate initial={goal || (lastTurn?.thread?.mode==='talk' && !lastTurn.thread.investigation ? lastTurn.spec.goal : '')}
+              activity={data.activity} request={request} send={send} busy={busy||offline}/>
           ) : panel==='memory-preview'&&data.memory?(
             <MemoryPreview memory={data.memory} request={request} send={send} close={()=>open('')}
               busy={busy || offline} automatic={!!data.team?.automatic} />

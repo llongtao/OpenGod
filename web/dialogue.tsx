@@ -115,6 +115,7 @@ export function Memories({
           <span>
             {p.text}
             <small>
+              {p.muted ? '已停用 · ' : ''}
               {p.topic
                 ? (p.importedFrom
                     ? '来自 ' + p.importedFrom + (p.changes ? ' · 已修正 ' + p.changes + ' 次' : '')
@@ -318,7 +319,7 @@ export function Conversation({
                       <summary>为什么现在做</summary>
                       {i.thread!.basis.facts.map((f) => {
                         const fact = memory.preferences.find(
-                          (p) => p.id === f.id && p.changes === f.revision
+                          (p) => !p.muted && p.id === f.id && p.changes === f.revision
                         )
                         return (
                           <p key={f.id}>{memory.enabled && fact ? fact.text : '相关记忆已更新或停用'}</p>

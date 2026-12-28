@@ -179,3 +179,30 @@ button.previewButton:not(:disabled):hover {
     max-height: 22vh;
   }
 }
+.investigate {
+  display: grid;
+  gap: 12px;
+}
+.investigate p {
+  margin: 0;
+  line-height: 1.7;
+}
+.investigate > * {
+  min-width: 0;
+}
+.investigate select,
+.investigate input[type='text'] {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.investigate pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--blue);
+  background: var(--back);
+  padding: 12px;
+}
+.investigate strong {
+  margin-top: 8px;
+}
