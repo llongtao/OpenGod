@@ -32,7 +32,7 @@ npm start
 
 `npm run check` 检查类型，`npm test` 运行测试，`npm run build` 构建界面。装有 Chrome 的 Mac 可以运行 `npm run test:browser` 验证浏览器操作。
 
-[流水线](https://github.com/llongtao/OpenGod/actions/workflows/ci.yml) 会检查合并请求。推送到 main 或手动运行仅生成保留 7 天的构建产物。推送与 `package.json` 版本一致的 `vX.Y.Z` 标签后，测试和两个平台的构建全部通过才会自动创建 [GitHub Release](https://github.com/llongtao/OpenGod/releases)，附带两个 ZIP 和 `SHA256SUMS.txt`。已有 Release 不会被覆盖。macOS ARM64 预览包使用临时签名。Windows x64 包由 Linux 交叉构建，流水线不覆盖 Windows 真机运行。
+[流水线](https://github.com/llongtao/OpenGod/actions/workflows/ci.yml) 会检查合并请求。推送到 main 或手动运行时留空标签，仅生成保留 7 天的构建产物。推送与 `package.json` 版本一致的 `vX.Y.Z` 标签后，测试和两个平台的构建全部通过才会自动创建 [GitHub Release](https://github.com/llongtao/OpenGod/releases)，附带两个 ZIP 和 `SHA256SUMS.txt`。若标签已推送但发布中断，可从 main 手动运行 CI，在 `release_tag` 填入原标签，重新构建该版本并补发。已有 Release 不会被覆盖。macOS ARM64 预览包使用临时签名。Windows x64 包由 Linux 交叉构建，流水线不覆盖 Windows 真机运行。
 
 [本地使用](docs/local.md) · [Agent 分工和额度](docs/agents.md) · [对话与记忆](docs/dialogue.md) · [设计方案](docs/design.md) · [签名与升级](docs/mac-upgrades.md)
 

@@ -6,12 +6,17 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional existing vX.Y.Z tag to rebuild and publish if its Release is missing'
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.release_tag }}
   cancel-in-progress: true
 
 jobs:
@@ -19,10 +24,19 @@ jobs:
     name: Test and build macOS ARM64
     runs-on: macos-15
     timeout-minutes: 20
+    outputs:
+      source: ${{ steps.source.outputs.commit }}
+      version: ${{ steps.source.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+      - id: source
+        run: |
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          version=$(jq -er '.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' package.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.14.0'
@@ -53,11 +67,13 @@ jobs:
           unzip -tq build/mac-*/*.zip
           unzip -p build/mac-*/*.zip 'OpenGod Preview.app/Contents/Resources/Notices/OpenGod-LICENSE' | cmp - LICENSE
           unzip -p build/mac-*/*.zip 'OpenGod Preview.app/Contents/Resources/app/LICENSE' | cmp - LICENSE
+          mkdir packages
+          cp build/mac-*/OpenGod-*-lite-preview-mac-arm64.zip packages/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'pull_request'
         with:
           name: OpenGod-macOS-arm64-preview
-          path: build/mac-*/OpenGod-*-lite-preview-mac-arm64.zip
+          path: packages/
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
@@ -66,10 +82,16 @@ jobs:
     name: Cross-build Windows x64
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      source: ${{ steps.source.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+      - id: source
+        run: |
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.14.0'
@@ -87,19 +109,63 @@ jobs:
           test -s build/windows-*/OpenGod/OpenGod.cmd
           test -s build/windows-*/OpenGod/node.exe
           test -s build/windows-*/OpenGod/scripts/windows/WechatBackground.exe
+          mkdir packages
+          cp build/windows-*/OpenGod-*-lite-win-x64.zip packages/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name != 'pull_request'
         with:
           name: OpenGod-Windows-x64-preview
-          path: build/windows-*/OpenGod-*-lite-win-x64.zip
+          path: packages/
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
 
+  packages:
+    name: Verify downloaded packages
+    if: github.event_name != 'pull_request'
+    needs: [verify, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      mac: ${{ steps.check.outputs.mac }}
+      win: ${{ steps.check.outputs.win }}
+      source: ${{ needs.verify.outputs.source }}
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      RELEASE_TAG: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: OpenGod-*-preview
+          merge-multiple: true
+          path: packages
+      - name: Verify both versions and generate checksums
+        id: check
+        working-directory: packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]]
+          test "${{ needs.verify.outputs.source }}" = "${{ needs.windows.outputs.source }}"
+          if [[ -n "$RELEASE_TAG" && "$RELEASE_TAG" != "v$VERSION" ]]; then
+            echo "::error::Release tag must match package.json"
+            exit 1
+          fi
+          mac="OpenGod-$VERSION-lite-preview-mac-arm64.zip"
+          win="OpenGod-$VERSION-lite-win-x64.zip"
+          for archive in "$mac" "$win"; do
+            test -s "$archive"
+            unzip -tq "$archive"
+          done
+          unzip -p "$mac" 'OpenGod Preview.app/Contents/Resources/app/package.json' | jq -e --arg v "$VERSION" '.name == "opengod" and .version == $v'
+          unzip -p "$win" 'OpenGod/package.json' | jq -e --arg v "$VERSION" '.name == "opengod" and .version == $v'
+          echo "mac=$(sha256sum "$mac")" >> "$GITHUB_OUTPUT"
+          echo "win=$(sha256sum "$win")" >> "$GITHUB_OUTPUT"
+
   release:
     name: Publish desktop ZIPs
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [verify, windows]
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_tag != '')
+    needs: packages
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -110,38 +176,21 @@ jobs:
           pattern: OpenGod-*-preview
           merge-multiple: true
           path: packages
-      - name: Verify both versions and generate checksums
-        working-directory: packages
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
-            echo "::error::Expected a release tag like v0.7.0"
-            exit 1
-          }
-          version="${GITHUB_REF_NAME#v}"
-          mac="OpenGod-$version-lite-preview-mac-arm64.zip"
-          win="OpenGod-$version-lite-win-x64.zip"
-          for archive in "$mac" "$win"; do
-            test -s "$archive"
-            unzip -tq "$archive"
-          done
-          unzip -p "$mac" 'OpenGod Preview.app/Contents/Resources/app/package.json' | jq -e --arg v "$version" '.name == "opengod" and .version == $v'
-          unzip -p "$win" 'OpenGod/package.json' | jq -e --arg v "$version" '.name == "opengod" and .version == $v'
-          sha256sum "$mac" "$win" > SHA256SUMS.txt
-          sha256sum -c SHA256SUMS.txt
-          echo "MAC_ZIP=$mac" >> "$GITHUB_ENV"
-          echo "WIN_ZIP=$win" >> "$GITHUB_ENV"
       - name: Publish a new release without replacing existing assets
         working-directory: packages
         shell: bash
         env:
+          TAG: ${{ inputs.release_tag || github.ref_name }}
+          MAC_HASH: ${{ needs.packages.outputs.mac }}
+          WIN_HASH: ${{ needs.packages.outputs.win }}
+          SOURCE: ${{ needs.packages.outputs.source }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag="$GITHUB_REF_NAME"
-          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$SOURCE"
+          printf '%s\n' "$MAC_HASH" "$WIN_HASH" > SHA256SUMS.txt
+          sha256sum --strict -c SHA256SUMS.txt
           cat > notes.md <<'NOTES'
           下载下方与系统对应的 ZIP，完整解压后运行。
 
@@ -150,5 +199,5 @@ jobs:
 
           两个 Lite 包均内置 Node.js。代码任务需要本机已登录的 Codex CLI，项目隔离执行目前仅支持 macOS。下载后可用 `SHA256SUMS.txt` 核对文件完整性。
           NOTES
-          gh release create "$tag" "$MAC_ZIP" "$WIN_ZIP" SHA256SUMS.txt \
-            --verify-tag --title "OpenGod $tag" --notes-file notes.md
+          gh release create "$TAG" "OpenGod-${TAG#v}-lite-preview-mac-arm64.zip" "OpenGod-${TAG#v}-lite-win-x64.zip" SHA256SUMS.txt \
+            --verify-tag --title "OpenGod $TAG" --notes-file notes.md

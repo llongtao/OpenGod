@@ -32,7 +32,7 @@ Open [the local workspace](http://127.0.0.1:5279/). Keep the server running whil
 
 Use `npm run check` for TypeScript, `npm test` for tests, and `npm run test:browser` for browser coverage on macOS with Chrome installed. Run `npm run build` to build the web interface.
 
-[GitHub Actions](https://github.com/llongtao/OpenGod/actions/workflows/ci.yml) checks pull requests. Main pushes and manual runs produce artifacts retained for seven days. Push a `vX.Y.Z` tag matching the version in `package.json` to publish a [GitHub Release](https://github.com/llongtao/OpenGod/releases) after tests and both builds pass. The release contains both ZIPs and `SHA256SUMS.txt`. Existing releases are never overwritten. The macOS preview uses an ad hoc signature. The Windows build is cross-compiled and does not undergo a Windows desktop test in CI.
+[GitHub Actions](https://github.com/llongtao/OpenGod/actions/workflows/ci.yml) checks pull requests. Main pushes and manual runs without a tag produce artifacts retained for seven days. Push a `vX.Y.Z` tag matching the version in `package.json` to publish a [GitHub Release](https://github.com/llongtao/OpenGod/releases) after tests and both builds pass. The release contains both ZIPs and `SHA256SUMS.txt`. If a release is missing, run CI from main with the existing tag in `release_tag` to rebuild that exact revision. Existing releases are never overwritten. The macOS preview uses an ad hoc signature. The Windows build is cross-compiled and does not undergo a Windows desktop test in CI.
 
 See the [local guide](docs/local.md), [agent settings](docs/agents.md), [design notes](docs/design.md) and [macOS signing guide](docs/mac-upgrades.md).
 
